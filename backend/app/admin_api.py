@@ -396,7 +396,7 @@ class OdooIn(BaseModel):
 
 
 def _odoo_values(conn, body: OdooIn) -> dict:
-    url = body.url.strip().rstrip("/")
+    url = body.url.strip().split("?")[0].split("#")[0].rstrip("/")   # لصق الرابط من المتصفح كما هو
     if url and not url.startswith(("https://", "http://")):
         url = "https://" + url
     for suffix in ("/odoo", "/web"):

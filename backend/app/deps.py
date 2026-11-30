@@ -1,0 +1,41 @@
+"""التحقق من الجلسات والصلاحيات."""
+from fastapi import Depends, Header, HTTPException
+
+from . import db
+
+
+def bearer(authorization: str) -> str:
+    return authorization.removeprefix("Bearer ").strip()
+
+
+def current_session(authorization: str = Header(default="")):
+    token = bearer(authorization)
+    if not token:
+        raise HTTPException(401, "يلزم تسجيل الدخول")
+    with db.connect() as conn:
+        emp = db.session_for_token(conn, token)
+    if emp is None:
+        raise HTTPException(401, "انتهت الجلسة، سجّل الدخول من جديد")
+    return emp
+
+
+def current_device(x_device_token: str = Header(default="")):
+    with db.connect() as conn:
+        device = db.device_for_token(conn, x_device_token)
+    if device is None:
+        raise HTTPException(401, "هذا الجهاز غير مسجل كجهاز بصمة")
+    return device
+
+
+def require_admin(emp=Depends(current_session)):
+    """المدراء والموارد البشرية — لوحة الحضور."""
+    if emp["role"] not in ("manager", "hr") or emp["session_device_id"] is not None:
+        raise HTTPException(403, "هذه الصفحة للمدراء والموارد البشرية فقط")
+    return emp
+
+
+def require_hr(emp=Depends(require_admin)):
+    """الموارد البشرية فقط — الموظفين والإعدادات."""
+    if emp["role"] != "hr":
+        raise HTTPException(403, "هذا القسم للموارد البشرية فقط")
+    return emp

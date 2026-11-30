@@ -1,0 +1,446 @@
+"use strict";
+// صفحة البصمة من الجوال — تتحقق من الموقع (GPS) قبل كل حركة
+
+const RING_LEN = 2 * Math.PI * 88;
+const store = makeStore("picker_hr_token");
+
+let token = store.get();
+let data = null;        // آخر رد من السيرفر
+let receivedAt = 0;     // performance.now() لحظة استلامه
+let clockOffset = 0;    // فرق ساعة السيرفر عن الجهاز (ms)
+let busy = false;
+let busyLabel = "";
+
+const api = makeApi(() => (token ? { Authorization: `Bearer ${token}` } : {}), () => token && logout(false));
+const serverNow = () => new Date(Date.now() + clockOffset);
+
+function accept(payload) {
+  data = payload;
+  receivedAt = performance.now();
+  setTZ(payload.timezone);
+  clockOffset = new Date(payload.server_time).getTime() - Date.now();
+  render();
+}
+
+// ---------- الموقع ----------
+function getPosition() {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator)) return reject(new Error("المتصفح لا يدعم تحديد الموقع"));
+    if (!window.isSecureContext) return reject(new Error("تحديد الموقع يحتاج اتصال آمن (https)"));
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+      (err) => reject(new Error({
+        1: "رفضت إذن الموقع — فعّله من إعدادات المتصفح عشان تقدر تبصم",
+        2: "تعذّر تحديد موقعك — تأكد إن GPS شغّال",
+        3: "استغرق تحديد الموقع وقت طويل — حاول مرة ثانية",
+      }[err.code] || "تعذّر تحديد موقعك")),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  });
+}
+
+function showLocationStatus(text, ok) {
+  const el = $("location-status");
+  el.textContent = text;
+  el.className = "location-status " + (ok ? "ok" : "bad");
+  el.hidden = false;
+}
+
+// ---------- العرض ----------
+function render() {
+  if (!data) return;
+  const e = data.employee;
+  $("emp-name").textContent = e.name;
+  $("emp-code").textContent = `EMPLOYEE · ${e.code}`;
+  $("emp-title").textContent = e.job_title || "";
+  $("admin-link").hidden = !["manager", "hr"].includes(e.role);
+  $("required-label").textContent = data.required_seconds ? `من ${hm(data.required_seconds)} ساعات` : "لا يوجد دوام مطلوب اليوم";
+  $("first-in").textContent = data.first_check_in ? fmtTime(new Date(data.first_check_in)) : "—";
+  $("break-count").textContent = data.break_count ? `(${data.break_count})` : "";
+
+  const pill = $("state-pill");
+  const finished = data.state === "off" && data.events.length > 0;
+  pill.className = "pill " + (finished ? "done" : data.state);
+  pill.textContent = finished ? "انصرفت"
+    : data.current_exit ? `برّا · ${data.current_exit.reason}` : STATE_UI[data.state];
+  if (data.current_exit && data.current_exit.counts_as_work) pill.className = "pill working";
+  $("hero").classList.toggle("is-break", data.state === "on_break" && !(data.current_exit && data.current_exit.counts_as_work));
+  $("state-since").textContent =
+    data.current_since ? `منذ ${fmtTime(new Date(data.current_since))}` :
+    data.last_check_out ? `الانصراف ${fmtTime(new Date(data.last_check_out))}` : "";
+
+  const day = data.day || {};
+  const notice = $("day-notice");
+  const perms = (day.permissions || []).map((p) => `${p.from}–${p.to}`).join("، ");
+  notice.textContent =
+    day.leave ? `عندك ${day.leave} اليوم — أي ساعات عمل تنحسب إضافي.`
+    : day.holiday ? `اليوم عطلة رسمية (${day.holiday}) — أي ساعات عمل تنحسب إضافي.`
+    : day.workday === false ? "اليوم عطلة أسبوعية — أي ساعات عمل تنحسب إضافي."
+    : perms ? `عندك استئذان معتمد ${perms} — المطلوب اليوم ${durationText(data.required_seconds)}.`
+    : "";
+  notice.hidden = !notice.textContent;
+
+  renderActions();
+  renderTimeline();
+  tick();
+}
+
+function renderActions() {
+  const box = $("actions");
+  box.replaceChildren();
+  if (!data.employee.allow_mobile) {
+    $("action-hint").textContent = "البصمة لك من جهاز المصنع فقط. تقدر تتابع ساعاتك من هنا.";
+    return;
+  }
+  const order = orderedActions(data);
+  order.forEach((action, i) => {
+    const b = document.createElement("button");
+    b.className = "btn " + (i === 0 ? "btn-primary" : "btn-outline");
+    b.textContent = busy && busyLabel && i === 0 ? busyLabel : ACTION_UI[action].label;
+    b.dataset.action = action;
+    b.disabled = busy;
+    b.addEventListener("click", () => onAction(action));
+    box.append(b);
+  });
+  const { breakLeft } = liveValues(data, receivedAt);
+  $("action-hint").textContent = {
+    off: data.events.length ? "يمكنك تسجيل حضور جديد إذا رجعت للعمل اليوم." : "ابدأ يومك بتسجيل الحضور. لازم تكون داخل موقع العمل.",
+    working: data.completed ? "أكملت ساعات الدوام المطلوبة 👏"
+      : breakLeft <= 0 ? "استنفدت ساعة البريك لهذا اليوم."
+      : `باقي لك ${durationText(breakLeft)} بريك اليوم.`,
+    on_break: data.current_exit && data.current_exit.counts_as_work
+      ? `طالع لـ"${data.current_exit.reason}" · وقتها ينحسب عمل. سجّل رجوعك أول ما ترجع.`
+      : "سجّل الرجوع من البريك ليستأنف العداد.",
+  }[data.state];
+}
+
+function renderTimeline() {
+  const list = $("timeline");
+  list.replaceChildren();
+  $("timeline-empty").hidden = data.events.length > 0;
+  data.events.forEach((ev, i) => {
+    const li = document.createElement("li");
+    li.className = ev.action;
+    const meta = document.createElement("div");
+    const label = document.createElement("div");
+    label.className = "t-label";
+    label.textContent = ev.label;
+    meta.append(label);
+    if (ev.reason || ev.recorded_by) {
+      const m = document.createElement("div");
+      m.className = "t-reason";
+      m.textContent = [ev.reason, ev.counts_as_work ? "مهمة عمل" : null, ev.recorded_by ? `سجّلها ${ev.recorded_by}` : null]
+        .filter(Boolean).join(" · ");
+      meta.append(m);
+    }
+    if (ev.action === "break_end" && i > 0 && data.events[i - 1].action === "break_start") {
+      const m = document.createElement("div");
+      m.className = "t-meta";
+      m.textContent = `مدة البريك ${durationText((new Date(ev.ts) - new Date(data.events[i - 1].ts)) / 1000)}`;
+      meta.append(m);
+    }
+    const time = document.createElement("span");
+    time.className = "t-time";
+    time.textContent = fmtTime(new Date(ev.ts));
+    li.append(meta, time);
+    list.append(li);
+  });
+}
+
+function tick() {
+  const now = serverNow();
+  $("clock-time").textContent = fmtTime(now);
+  $("clock-date").textContent = fmtDate(now);
+  if (!data) return;
+
+  const { worked, brk, breakLeft } = liveValues(data, receivedAt);
+  const req = data.required_seconds;
+  $("worked").textContent = hms(worked);
+
+  // البريك: المستخدم + المتبقي من الساعة أو التجاوز
+  const over = breakLeft < 0;
+  $("break").textContent = data.state === "on_break" ? ms(Math.max(0, breakLeft)) : hm(brk);
+  $("break-stat").classList.toggle("is-over", over);
+  $("break-stat").classList.toggle("is-live", data.state === "on_break" && !over);
+  $("break-sub").textContent = over ? `تجاوز ${durationText(-breakLeft)}`
+    : data.state === "on_break" ? "متبقي من البريك"
+    : `من ${hm(data.break_limit_seconds)}`;
+  const note = $("break-note");
+  note.classList.toggle("is-alert", over);
+  note.textContent = over
+    ? `تجاوزت الحد المسموح للبريك (${durationText(data.break_limit_seconds)}) بـ ${durationText(-breakLeft)}.`
+    : "البريك لا يُحسب من ساعات الدوام. الحد الأقصى ساعة في اليوم.";
+
+  const extra = worked - req;
+  $("remaining").parentElement.classList.toggle("is-done", extra >= 0);
+  $("remaining-label").textContent = extra >= 0 ? "إضافي" : "المتبقي";
+  $("remaining").textContent = extra >= 0 ? "+" + hm(extra) : hm(-extra);
+  const pct = req > 0 ? Math.min(1, worked / req) : worked > 0 ? 1 : 0;
+  $("ring-bar").style.strokeDashoffset = String(RING_LEN * (1 - pct));
+
+  if (data.state === "working" && !data.completed && extra >= 0) {
+    data.completed = true;
+    renderActions();
+  }
+}
+
+// ---------- الحركات ----------
+async function onAction(action) {
+  if (busy) return;
+  if (action === "check_out" && !(await confirmCheckout(liveValues(data, receivedAt).worked, data.required_seconds))) return;
+
+  let reason = null;
+  if (action === "break_start") {
+    reason = await pickReason(data.exit_reasons || [], "سبب الخروج");
+    if (!reason) return;
+  }
+  busy = true; busyLabel = "جاري تحديد موقعك…";
+  renderActions();
+  try {
+    const pos = await getPosition();
+    busyLabel = "جاري التسجيل…"; renderActions();
+    const payload = await api("/api/attendance/punch", { method: "POST", body: JSON.stringify({ action, ...pos, reason_id: reason?.id ?? null }) });
+    const ev = payload.events[payload.events.length - 1];
+    accept(payload);
+    showLocationStatus("📍 تم التحقق من موقعك", true);
+    toast(`${ACTION_UI[action].toast} · ${fmtTime(new Date(ev.ts))}`);
+  } catch (err) {
+    if (err.status === 403 || !err.status) showLocationStatus("📍 " + err.message, false);
+    toast(err.message, true);
+    refresh();
+  } finally {
+    busy = false; busyLabel = "";
+    if (data) renderActions();
+  }
+}
+
+// ---------- التنقل ----------
+async function refresh() {
+  if (!token) return;
+  try { accept(await api("/api/attendance/today")); } catch (err) { if (token) toast(err.message, true); }
+  loadRequests();
+}
+
+// ---------- طلباتي ----------
+let leaveTypes = {};
+async function loadRequests() {
+  if (!token) return;
+  try {
+    const r = await api("/api/leaves");
+    leaveTypes = r.leave_types;
+    renderRequests(r);
+  } catch {}
+}
+
+function renderRequests(r) {
+  const list = $("req-list");
+  list.replaceChildren();
+  $("req-empty").hidden = r.requests.length > 0;
+  const b = r.annual_balance;
+  const bal = $("req-balance");
+  bal.replaceChildren();
+  const big = document.createElement("div");
+  big.className = "bal-num";
+  big.textContent = fmtDays(Math.max(0, b.available));
+  const lbl = document.createElement("div");
+  lbl.className = "bal-text";
+  lbl.append(`يوم متاح من رصيد الإجازة السنوية ${r.year}`);
+  const sub = document.createElement("div");
+  sub.className = "bal-sub";
+  const parts = [`الرصيد ${fmtDays(b.total)}`, `المستخدم ${fmtDays(b.used)}`];
+  if (b.pending) parts.push(`محجوز لطلبات معلقة ${fmtDays(b.pending)}`);
+  sub.textContent = parts.join(" · ");
+  const txt = document.createElement("div");
+  txt.append(lbl, sub);
+  bal.append(big, txt);
+  bal.classList.toggle("is-empty", b.available <= 0);
+  const used = Object.entries(r.used_this_year).map(([k, v]) => `${leaveTypes[k] || k}: ${v} يوم`).join(" · ");
+  $("req-used").textContent = used ? `إجازات أخرى في ${r.year}: ${used}` : "";
+  const today = isoDate(serverNow());
+  for (const q of r.requests.slice(0, 8)) {
+    const li = document.createElement("li");
+    li.className = "req-item";
+    const top = document.createElement("div");
+    top.className = "req-top";
+    const title = document.createElement("span");
+    title.className = "req-title";
+    title.textContent = q.type_label;
+    const st = document.createElement("span");
+    st.className = "status " + q.status;
+    st.textContent = q.status_label;
+    top.append(title, st);
+    const meta = document.createElement("div");
+    meta.className = "req-meta";
+    meta.textContent = requestText(q);
+    li.append(top, meta);
+    if (q.decision_note) {
+      const n = document.createElement("div");
+      n.className = "req-note";
+      n.textContent = q.decision_note;
+      li.append(n);
+    }
+    if (q.status === "pending" || (q.status === "approved" && q.start_date > today)) {
+      const acts = document.createElement("div");
+      acts.className = "req-actions";
+      const b = document.createElement("button");
+      b.className = "btn btn-ghost btn-sm danger";
+      b.textContent = "إلغاء الطلب";
+      b.addEventListener("click", () => cancelRequest(q));
+      acts.append(b);
+      li.append(acts);
+    }
+    list.append(li);
+  }
+}
+
+async function cancelRequest(q) {
+  if (!(await confirmDialog("إلغاء الطلب", `إلغاء طلب ${q.type_label} (${requestText(q)})؟`, "إلغاء الطلب"))) return;
+  try { await api(`/api/leaves/${q.id}/cancel`, { method: "POST" }); toast("تم إلغاء الطلب"); loadRequests(); refresh(); }
+  catch (err) { toast(err.message, true); }
+}
+
+const fmtDays = (n) => (Math.round(n * 2) / 2).toString();
+
+function reqKind() { return $("req-form").querySelector("[name=kind]:checked").value; }
+let previewSeq = 0;
+async function previewLeave() {
+  const f = $("req-form");
+  const seq = ++previewSeq;
+  const start = f.start_date.value, end = f.end_date.value || start;
+  if (!start || end < start) { $("req-summary").textContent = ""; return; }
+  try {
+    const p = await api(`/api/leaves/preview?start=${start}&end=${end}&leave_type=${f.leave_type.value}`);
+    if (seq !== previewSeq) return;  // رد قديم
+    const el2 = $("req-summary");
+    el2.classList.remove("is-alert");
+    if (!p.days) { el2.textContent = "الفترة كلها أيام عطلة — ما تحتاج إجازة"; el2.classList.add("is-alert"); return; }
+    const counted = p.count_mode === "workdays" && p.days !== p.calendar_days
+      ? `${daysWord(p.days)} دوام (من أصل ${daysWord(p.calendar_days)} — العطل ما تنحسب)` : daysWord(p.days);
+    let txt = `المدة: ${counted}`;
+    if (p.years) {
+      const bad = p.years.find((y) => y.after < 0);
+      if (bad) {
+        txt += ` · رصيدك المتاح في ${bad.year} ${daysWord(Math.max(0, bad.available))} والطلب فيها ${daysWord(bad.days)}`;
+        el2.classList.add("is-alert");
+      } else if (p.years.length === 1) {
+        txt += ` · يتبقى من رصيدك ${daysWord(p.years[0].after)}`;
+      } else {
+        txt += " · يتبقى من رصيدك " + p.years.map((y) => `${y.year}: ${daysWord(y.after)}`).join("، ");
+      }
+    }
+    el2.textContent = txt;
+  } catch { /* المعاينة اختيارية */ }
+}
+
+function updateReqForm() {
+  const f = $("req-form"), leave = reqKind() === "leave";
+  $("req-leave-fields").hidden = !leave;
+  $("req-perm-fields").hidden = leave;
+  let txt = "";
+  if (leave) { previewLeave(); return; }
+  $("req-summary").classList.remove("is-alert");
+  if (f.from_time.value && f.to_time.value) {
+    const [h1, m1] = f.from_time.value.split(":").map(Number), [h2, m2] = f.to_time.value.split(":").map(Number);
+    const mins = h2 * 60 + m2 - (h1 * 60 + m1);
+    if (mins > 0) txt = `المدة: ${durationText(mins * 60)}`;
+  }
+  $("req-summary").textContent = txt;
+}
+
+$("req-new").addEventListener("click", () => {
+  const f = $("req-form");
+  f.reset();
+  $("req-error").hidden = true;
+  f.leave_type.replaceChildren(...Object.entries(leaveTypes).map(([k, v]) => { const o = document.createElement("option"); o.value = k; o.textContent = v; return o; }));
+  const today = isoDate(serverNow());
+  f.start_date.value = today; f.end_date.value = today; f.perm_date.value = today;
+  updateReqForm();
+  $("req-dlg").showModal();
+});
+$("req-form").addEventListener("input", updateReqForm);
+$("req-form").addEventListener("change", (ev) => {
+  const f = $("req-form");
+  if (ev.target.name === "start_date" && (!f.end_date.value || f.end_date.value < f.start_date.value)) f.end_date.value = f.start_date.value;
+  updateReqForm();
+});
+$("req-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = ev.target, err = $("req-error");
+  err.hidden = true;
+  const body = reqKind() === "leave"
+    ? { kind: "leave", leave_type: f.leave_type.value, start_date: f.start_date.value, end_date: f.end_date.value || f.start_date.value }
+    : { kind: "permission", start_date: f.perm_date.value, from_time: f.from_time.value, to_time: f.to_time.value };
+  body.reason = f.reason.value.trim() || null;
+  if (!body.start_date) { err.textContent = "حدد التاريخ"; err.hidden = false; return; }
+  if (body.kind === "permission" && (!body.from_time || !body.to_time)) { err.textContent = "حدد وقت البداية والنهاية"; err.hidden = false; return; }
+  try {
+    await api("/api/leaves", { method: "POST", body: JSON.stringify(body) });
+    $("req-dlg").close();
+    toast("تم إرسال الطلب — بانتظار اعتماد المدير");
+    loadRequests();
+  } catch (e) { err.textContent = e.message; err.hidden = false; }
+});
+
+function showLogin() {
+  $("punch-view").hidden = true;
+  $("login-view").hidden = false;
+  $("code").focus();
+}
+let bell = null;
+function showPunch() {
+  $("login-view").hidden = true;
+  $("punch-view").hidden = false;
+  if (!bell) {
+    bell = initBell($("bell-slot"), api, {
+      isActive: () => !!token,
+      onOpenLink(link) {
+        if (link === "/#requests") { $("requests-card").scrollIntoView({ behavior: "smooth" }); loadRequests(); return true; }
+        if (link === "/") { window.scrollTo({ top: 0, behavior: "smooth" }); refresh(); return true; }
+        return false;
+      },
+    });
+  }
+}
+
+async function logout(callServer = true) {
+  if (callServer && token) { try { await api("/api/auth/logout", { method: "POST" }); } catch {} }
+  token = null; data = null; store.clear();
+  if (bell) { bell.destroy(); bell = null; }
+  $("location-status").hidden = true;
+  showLogin();
+}
+
+$("login-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const err = $("login-error");
+  err.hidden = true;
+  const btn = ev.submitter;
+  btn.disabled = true;
+  try {
+    const res = await api("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ code: $("code").value.trim(), pin: $("pin").value }),
+    });
+    token = res.token;
+    store.set(token);
+    $("login-form").reset();
+    showPunch();
+    await refresh();
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("logout").addEventListener("click", () => logout());
+
+setInterval(tick, 1000);
+setInterval(refresh, 60_000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+
+if (token) {
+  showPunch();
+  refresh().then(() => { if (location.hash === "#requests") $("requests-card").scrollIntoView(); });
+} else { showLogin(); }
+tick();

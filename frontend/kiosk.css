@@ -1,0 +1,78 @@
+/* جهاز البصمة الثابت — شاشة لمس */
+body.kiosk {
+  min-height: 100vh; display: grid; grid-template-columns: minmax(260px, 34%) 1fr;
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+}
+.k-brand {
+  background: var(--deep-blue); color: var(--cream);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px 16px;
+}
+.k-logo { width: min(180px, 60%); margin-bottom: 24px; }
+.k-clock { font-size: clamp(40px, 6vw, 64px); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.k-date { font-size: 18px; opacity: .9; }
+.k-device { margin-top: 18px; font-size: 14px; padding: 6px 14px; border-radius: 999px; background: rgba(244, 239, 232, .12); }
+.k-device:empty { display: none; }
+
+.k-main { display: flex; align-items: center; justify-content: center; padding: 32px 16px; }
+.k-panel { width: 100%; max-width: 520px; display: grid; gap: 14px; text-align: center; }
+.k-panel h1 { font-size: clamp(26px, 3.4vw, 36px); }
+
+/* لوحة الأرقام */
+.pad-display {
+  min-height: 72px; display: flex; align-items: center; justify-content: center; gap: 14px;
+  background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow);
+  font-size: 40px; font-weight: 700; color: var(--deep-blue); letter-spacing: .12em; font-variant-numeric: tabular-nums;
+}
+.pad-display .dot { width: 18px; height: 18px; border-radius: 50%; background: var(--deep-blue); }
+.pad-display .placeholder { color: var(--beige); font-weight: 500; letter-spacing: 0; font-size: 22px; }
+.pad-error { min-height: 26px; margin: 0; color: #8E2A20; font-weight: 600; }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.key {
+  font: inherit; font-size: 32px; font-weight: 600; color: var(--deep-blue);
+  background: var(--white); border: 0; border-radius: var(--radius); padding: 18px 0; cursor: pointer;
+  box-shadow: var(--shadow); transition: transform .06s ease, background .1s ease;
+}
+.key:active { transform: scale(.96); background: var(--beige); }
+.key.key-fn { font-size: 20px; background: var(--beige); }
+.key.key-ok { background: var(--coral); color: var(--white); font-size: 22px; font-weight: 700; }
+.key[disabled] { opacity: .5; }
+
+/* حالة الموظف */
+.k-emp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; text-align: right; }
+.k-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.k-stats .stat { background: var(--white); padding: 16px; box-shadow: var(--shadow); }
+.k-stats .stat-value { font-size: 32px; }
+.k-actions { display: grid; gap: 12px; margin-top: 8px; }
+.k-actions .btn { width: 100%; font-size: 24px; padding: 22px; }
+.k-actions .btn-outline { font-size: 20px; padding: 18px; }
+.k-cancel { justify-self: center; }
+.k-timeout { height: 4px; background: var(--beige); border-radius: 4px; overflow: hidden; }
+.k-timeout div { height: 100%; background: var(--mist); width: 100%; transform-origin: right; }
+
+/* نجاح */
+.k-done { animation: pop .25s ease-out; }
+.k-check {
+  width: 120px; height: 120px; margin: 0 auto 8px; border-radius: 50%;
+  background: var(--deep-blue); color: var(--white); font-size: 64px; display: grid; place-items: center;
+}
+.k-done.is-break .k-check { background: var(--salmon); color: var(--black); }
+.kd-name { font-size: 22px; font-weight: 600; margin: 0; }
+@keyframes pop { from { transform: scale(.94); opacity: 0; } }
+
+/* إعداد */
+.k-setup-form { display: grid; gap: 12px; }
+.k-setup-input {
+  font: inherit; font-size: 18px; padding: 14px; border-radius: var(--radius-sm);
+  border: 2px solid var(--beige); text-align: center;
+}
+.k-setup-input:focus { outline: none; border-color: var(--deep-blue); }
+
+@media (max-width: 760px) {
+  body.kiosk { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .k-brand { flex-direction: row; flex-wrap: wrap; gap: 8px 16px; padding: 14px 16px; }
+  .k-logo { width: 56px; margin: 0; }
+  .k-clock { font-size: 30px; }
+  .k-date { font-size: 14px; }
+  .k-device { margin: 0; }
+  .key { padding: 14px 0; font-size: 28px; }
+}

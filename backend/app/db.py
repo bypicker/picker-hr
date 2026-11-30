@@ -1,0 +1,468 @@
+"""طبقة قاعدة البيانات (SQLite)."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+import sqlite3
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
+
+from . import config
+from .attendance import CHECK_OUT, Event, next_state, state_after
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS employees (
+    id               INTEGER PRIMARY KEY,
+    code             TEXT NOT NULL UNIQUE,      -- الرقم الوظيفي
+    name             TEXT NOT NULL,
+    job_title        TEXT,
+    department       TEXT,
+    pin_salt         TEXT NOT NULL,
+    pin_hash         TEXT NOT NULL,
+    role             TEXT NOT NULL DEFAULT 'employee' CHECK (role IN ('employee','manager','hr')),
+    allow_mobile     INTEGER NOT NULL DEFAULT 1,  -- 0 = جهاز المصنع فقط
+    scope            TEXT NOT NULL DEFAULT 'department',  -- للمدير: department | all
+    shift_id         INTEGER REFERENCES shifts(id),
+    hire_date        TEXT,                      -- تاريخ المباشرة (الأيام قبله لا تُحسب غياب)
+    annual_leave_days REAL,                     -- رصيد الإجازة السنوية (فارغ = الافتراضي)
+    email            TEXT,                      -- للإشعارات بالإيميل (اختياري)
+    odoo_employee_id INTEGER,                   -- hr.employee.id في أودو
+    active           INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS shifts (
+    id            INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL,
+    start_time    TEXT NOT NULL,              -- HH:MM بتوقيت الشركة
+    grace_minutes INTEGER NOT NULL DEFAULT 15,
+    is_default    INTEGER NOT NULL DEFAULT 0,
+    active        INTEGER NOT NULL DEFAULT 1
+);
+
+-- العطل الرسمية
+CREATE TABLE IF NOT EXISTS holidays (
+    id      INTEGER PRIMARY KEY,
+    date    TEXT NOT NULL UNIQUE,
+    name    TEXT NOT NULL,
+    source  TEXT NOT NULL DEFAULT 'local',   -- local | odoo
+    odoo_id INTEGER                          -- resource.calendar.leaves
+);
+
+-- سجل المزامنة مع أودو (لصفحة الحالة)
+CREATE TABLE IF NOT EXISTS sync_log (
+    id      INTEGER PRIMARY KEY,
+    ts      TEXT NOT NULL,
+    kind    TEXT NOT NULL,       -- employees | holidays | attendance | leave | test
+    ok      INTEGER NOT NULL,
+    message TEXT
+);
+
+-- طلبات الإجازة والاستئذان
+CREATE TABLE IF NOT EXISTS leave_requests (
+    id            INTEGER PRIMARY KEY,
+    employee_id   INTEGER NOT NULL REFERENCES employees(id),
+    kind          TEXT NOT NULL CHECK (kind IN ('leave','permission')),
+    leave_type    TEXT NOT NULL,          -- annual | sick | emergency | unpaid | other | permission
+    start_date    TEXT NOT NULL,
+    end_date      TEXT NOT NULL,          -- للاستئذان = نفس اليوم
+    from_time     TEXT,                   -- HH:MM للاستئذان
+    to_time       TEXT,
+    reason        TEXT,
+    status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+    decided_by    INTEGER REFERENCES employees(id),
+    decided_at    TEXT,
+    decision_note TEXT,
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_leaves_emp ON leave_requests(employee_id, start_date);
+CREATE INDEX IF NOT EXISTS ix_leaves_status ON leave_requests(status);
+
+-- تعديلات رصيد الإجازة السنوية (رصيد مرحّل، تصحيح…)
+CREATE TABLE IF NOT EXISTS leave_adjustments (
+    id          INTEGER PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    year        INTEGER NOT NULL,
+    days        REAL NOT NULL,              -- موجب = إضافة، سالب = خصم
+    note        TEXT NOT NULL,
+    created_by  INTEGER REFERENCES employees(id),
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_adj_emp ON leave_adjustments(employee_id, year);
+
+-- الإشعارات
+CREATE TABLE IF NOT EXISTS notifications (
+    id          INTEGER PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),   -- المستلم
+    kind        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    body        TEXT,
+    link        TEXT,
+    dedupe_key  TEXT UNIQUE,                  -- يمنع تكرار نفس التنبيه
+    created_at  TEXT NOT NULL,
+    read_at     TEXT,
+    emailed_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_notif_emp ON notifications(employee_id, created_at);
+
+-- إعدادات تُعدّل من لوحة التحكم (تتقدم على متغيرات البيئة)
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS work_locations (
+    id       INTEGER PRIMARY KEY,
+    name     TEXT NOT NULL,
+    lat      REAL NOT NULL,
+    lng      REAL NOT NULL,
+    radius_m REAL NOT NULL DEFAULT 150,
+    active   INTEGER NOT NULL DEFAULT 1
+);
+
+-- أجهزة البصمة الثابتة (تابلت المصنع)
+CREATE TABLE IF NOT EXISTS devices (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    token_hash  TEXT NOT NULL UNIQUE,
+    location_id INTEGER REFERENCES work_locations(id),
+    active      INTEGER NOT NULL DEFAULT 1
+);
+
+-- أسباب الخروج من الصالة (تتعدل من الإعدادات)
+CREATE TABLE IF NOT EXISTS exit_reasons (
+    id             INTEGER PRIMARY KEY,
+    name           TEXT NOT NULL,
+    alert_minutes  INTEGER NOT NULL DEFAULT 15,   -- تنبيه إذا طوّل أكثر
+    counts_as_work INTEGER NOT NULL DEFAULT 0,    -- 1 = خروج لشغل، ما ينخصم
+    is_default     INTEGER NOT NULL DEFAULT 0,
+    sort           INTEGER NOT NULL DEFAULT 0,
+    active         INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS attendance_events (
+    id          INTEGER PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    action      TEXT NOT NULL CHECK (action IN ('check_in','break_start','break_end','check_out')),
+    ts          TEXT NOT NULL,                  -- UTC ISO-8601 (وقت السيرفر)
+    work_date   TEXT NOT NULL,                  -- يوم العمل (تاريخ الحضور بتوقيت الشركة)
+    source      TEXT NOT NULL DEFAULT 'mobile', -- mobile | kiosk
+    device_id   INTEGER REFERENCES devices(id),
+    location_id INTEGER REFERENCES work_locations(id),
+    lat         REAL,
+    lng         REAL,
+    accuracy_m  REAL,
+    distance_m  REAL,
+    reason_id   INTEGER REFERENCES exit_reasons(id),   -- لحركة الخروج
+    recorded_by INTEGER REFERENCES employees(id),      -- المشرف إذا سجّلها بالنيابة
+    note        TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_events_emp_ts ON attendance_events(employee_id, ts);
+CREATE INDEX IF NOT EXISTS ix_events_emp_day ON attendance_events(employee_id, work_date);
+CREATE INDEX IF NOT EXISTS ix_events_day ON attendance_events(work_date);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token       TEXT PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    expires_at  TEXT NOT NULL,
+    device_id   INTEGER REFERENCES devices(id)   -- غير فارغ = جلسة من جهاز المصنع
+);
+
+-- كل فترة عمل = سجل hr.attendance في أودو
+CREATE TABLE IF NOT EXISTS odoo_attendance_map (
+    start_event_id     INTEGER PRIMARY KEY REFERENCES attendance_events(id),
+    odoo_attendance_id INTEGER NOT NULL,
+    closed             INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+# أعمدة أضيفت بعد النسخة الأولى — تُضاف تلقائياً لقواعد البيانات القديمة
+MIGRATIONS = [
+    ("employees", "department", "TEXT"),
+    ("employees", "role", "TEXT NOT NULL DEFAULT 'employee'"),
+    ("employees", "allow_mobile", "INTEGER NOT NULL DEFAULT 1"),
+    ("employees", "scope", "TEXT NOT NULL DEFAULT 'department'"),
+    ("employees", "shift_id", "INTEGER"),
+    ("employees", "hire_date", "TEXT"),
+    ("employees", "annual_leave_days", "REAL"),
+    ("employees", "email", "TEXT"),
+    ("holidays", "source", "TEXT NOT NULL DEFAULT 'local'"),
+    ("holidays", "odoo_id", "INTEGER"),
+    ("attendance_events", "device_id", "INTEGER"),
+    ("attendance_events", "location_id", "INTEGER"),
+    ("attendance_events", "lat", "REAL"),
+    ("attendance_events", "lng", "REAL"),
+    ("attendance_events", "accuracy_m", "REAL"),
+    ("attendance_events", "distance_m", "REAL"),
+    ("attendance_events", "reason_id", "INTEGER"),
+    ("attendance_events", "recorded_by", "INTEGER"),
+    ("attendance_events", "note", "TEXT"),
+    ("sessions", "device_id", "INTEGER"),
+]
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def local_date(ts: datetime) -> date:
+    return ts.astimezone(config.TIMEZONE).date()
+
+
+@contextmanager
+def connect():
+    conn = sqlite3.connect(config.DB_PATH, isolation_level=None, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    with connect() as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for table, column, ddl in MIGRATIONS:
+            if table in tables:
+                cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+                if column not in cols:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        conn.executescript(SCHEMA)
+        if not conn.execute("SELECT 1 FROM exit_reasons").fetchone():
+            conn.executemany(
+                "INSERT INTO exit_reasons (name, alert_minutes, counts_as_work, is_default, sort) VALUES (?,?,?,?,?)",
+                [("بريك", 60, 0, 1, 1), ("دورة مياه", 10, 0, 0, 2), ("صلاة", 15, 0, 0, 3),
+                 ("استلام مواد", 15, 1, 0, 4), ("مهمة من المشرف", 30, 1, 0, 5)])
+        if not conn.execute("SELECT 1 FROM shifts").fetchone():
+            conn.execute("INSERT INTO shifts (name, start_time, grace_minutes, is_default) VALUES (?,?,?,1)",
+                         ("الدوام الرئيسي", config.SHIFT_START, config.LATE_GRACE_MINUTES))
+
+
+# ---------- قواعد الدوام ----------
+
+def get_rules(conn) -> dict:
+    """ساعات العمل وحد البريك — من لوحة التحكم، وإلا من متغيرات البيئة."""
+    vals = {r["key"]: r["value"] for r in conn.execute("SELECT * FROM settings")}
+    hours = float(vals.get("required_hours", config.REQUIRED_WORK_HOURS))
+    brk = int(vals.get("break_limit_minutes", config.BREAK_LIMIT_MINUTES))
+    raw_days = vals.get("work_days", config.WORK_DAYS)
+    work_days = sorted({int(d) for d in raw_days.split(",") if d.strip() != ""})
+    return {"required_hours": hours, "break_limit_minutes": brk,
+            "required_seconds": int(hours * 3600), "break_limit_seconds": brk * 60,
+            "work_days": work_days,
+            "annual_leave_days": float(vals.get("annual_leave_days", config.ANNUAL_LEAVE_DAYS)),
+            "leave_count_mode": vals.get("leave_count_mode", "workdays"),  # workdays | calendar
+            "notify": {
+                "requests": vals.get("notify_requests", "1") == "1",           # طلبات وقرارات
+                "absent": vals.get("notify_absent", "1") == "1",               # ما بصم حضور
+                "absent_after_minutes": int(vals.get("notify_absent_after", "30")),
+                "break_over": vals.get("notify_break_over", "1") == "1",
+                "forgot_checkout": vals.get("notify_forgot_checkout", "1") == "1",
+                "forgot_after_hours": float(vals.get("notify_forgot_after", "2")),
+            }}  # أيام الأسبوع بترقيم بايثون: الاثنين=0 … الأحد=6
+
+
+def set_setting(conn, key: str, value) -> None:
+    conn.execute("INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                 (key, str(value)))
+
+
+def _sha256(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+# ---------- الموظفون والدخول ----------
+
+def _hash_pin(pin: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt.encode(), 200_000).hex()
+
+
+def create_employee(conn, code: str, name: str, pin: str, job_title: str | None = None,
+                    odoo_employee_id: int | None = None, *, department: str | None = None,
+                    role: str = "employee", allow_mobile: bool = True, scope: str = "department",
+                    shift_id: int | None = None) -> int:
+    salt = secrets.token_hex(16)
+    cur = conn.execute(
+        "INSERT INTO employees (code, name, job_title, department, pin_salt, pin_hash, role,"
+        " allow_mobile, scope, shift_id, odoo_employee_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (code, name, job_title, department, salt, _hash_pin(pin, salt), role,
+         1 if allow_mobile else 0, scope, shift_id, odoo_employee_id),
+    )
+    return cur.lastrowid
+
+
+def set_pin(conn, employee_id: int, pin: str) -> None:
+    salt = secrets.token_hex(16)
+    conn.execute("UPDATE employees SET pin_salt = ?, pin_hash = ? WHERE id = ?",
+                 (salt, _hash_pin(pin, salt), employee_id))
+    conn.execute("DELETE FROM sessions WHERE employee_id = ?", (employee_id,))  # خروج من كل الأجهزة
+
+
+def pin_matches(row, pin: str) -> bool:
+    return hmac.compare_digest(row["pin_hash"], _hash_pin(pin, row["pin_salt"]))
+
+
+def verify_employee(conn, code: str, pin: str) -> sqlite3.Row | None:
+    row = conn.execute("SELECT * FROM employees WHERE code = ? AND active = 1", (code.strip(),)).fetchone()
+    if row is None:
+        _hash_pin(pin, "timing-equalizer")  # لا نكشف وجود الرقم الوظيفي من زمن الاستجابة
+        return None
+    if not hmac.compare_digest(row["pin_hash"], _hash_pin(pin, row["pin_salt"])):
+        return None
+    return row
+
+
+def create_session(conn, employee_id: int, device_id: int | None = None) -> str:
+    token = secrets.token_urlsafe(32)
+    if device_id is None:
+        expires = utcnow() + timedelta(hours=config.SESSION_HOURS)
+    else:
+        expires = utcnow() + timedelta(seconds=config.KIOSK_SESSION_SECONDS)
+    conn.execute("INSERT INTO sessions (token, employee_id, expires_at, device_id) VALUES (?,?,?,?)",
+                 (token, employee_id, expires.isoformat(), device_id))
+    return token
+
+
+def session_for_token(conn, token: str) -> sqlite3.Row | None:
+    """يرجع بيانات الموظف + device_id للجلسة (أو None إذا انتهت)."""
+    return conn.execute(
+        "SELECT e.*, s.device_id AS session_device_id FROM sessions s"
+        " JOIN employees e ON e.id = s.employee_id"
+        " LEFT JOIN devices d ON d.id = s.device_id"
+        " WHERE s.token = ? AND s.expires_at > ? AND e.active = 1"
+        "   AND (s.device_id IS NULL OR d.active = 1)",
+        (token, utcnow().isoformat()),
+    ).fetchone()
+
+
+def delete_session(conn, token: str) -> None:
+    conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+
+# ---------- المواقع والأجهزة ----------
+
+def create_location(conn, name: str, lat: float, lng: float, radius_m: float = 150) -> int:
+    return conn.execute("INSERT INTO work_locations (name, lat, lng, radius_m) VALUES (?,?,?,?)",
+                        (name, lat, lng, radius_m)).lastrowid
+
+
+def reset_device_token(conn, device_id: int) -> str:
+    token = secrets.token_urlsafe(24)
+    conn.execute("UPDATE devices SET token_hash = ? WHERE id = ?", (_sha256(token), device_id))
+    return token
+
+
+def create_device(conn, name: str, location_id: int | None) -> tuple[int, str]:
+    """يرجع (id, رمز الإعداد). الرمز يظهر مرة واحدة فقط ويُخزن مشفراً."""
+    token = secrets.token_urlsafe(24)
+    device_id = conn.execute("INSERT INTO devices (name, token_hash, location_id) VALUES (?,?,?)",
+                             (name, _sha256(token), location_id)).lastrowid
+    return device_id, token
+
+
+def device_for_token(conn, token: str) -> sqlite3.Row | None:
+    if not token:
+        return None
+    return conn.execute(
+        "SELECT d.*, l.name AS location_name FROM devices d"
+        " LEFT JOIN work_locations l ON l.id = d.location_id"
+        " WHERE d.token_hash = ? AND d.active = 1",
+        (_sha256(token),),
+    ).fetchone()
+
+
+# ---------- الحركات ----------
+
+EVENT_SELECT = ("SELECT ev.*, r.name AS reason_name, COALESCE(r.counts_as_work, 0) AS counts_as_work,"
+                " rb.name AS recorded_by_name FROM attendance_events ev"
+                " LEFT JOIN exit_reasons r ON r.id = ev.reason_id"
+                " LEFT JOIN employees rb ON rb.id = ev.recorded_by")
+
+
+def row_to_event(r) -> Event:
+    return Event(r["id"], r["action"], datetime.fromisoformat(r["ts"]), date.fromisoformat(r["work_date"]),
+                 reason_id=r["reason_id"], reason_name=r["reason_name"],
+                 counts_as_work=bool(r["counts_as_work"]), recorded_by=r["recorded_by_name"])
+
+
+_row_to_event = row_to_event
+
+
+def default_reason_id(conn) -> int | None:
+    r = conn.execute("SELECT id FROM exit_reasons WHERE active = 1 ORDER BY is_default DESC, sort, id LIMIT 1").fetchone()
+    return r["id"] if r else None
+
+
+def last_event(conn, employee_id: int) -> Event | None:
+    r = conn.execute(
+        EVENT_SELECT + " WHERE ev.employee_id = ? ORDER BY ev.ts DESC, ev.id DESC LIMIT 1",
+        (employee_id,),
+    ).fetchone()
+    return _row_to_event(r) if r else None
+
+
+def day_events(conn, employee_id: int, work_date: date) -> list[Event]:
+    rows = conn.execute(
+        EVENT_SELECT + " WHERE ev.employee_id = ? AND ev.work_date = ? ORDER BY ev.ts, ev.id",
+        (employee_id, work_date.isoformat()),
+    ).fetchall()
+    return [_row_to_event(r) for r in rows]
+
+
+def current_state(conn, employee_id: int) -> tuple[str, Event | None]:
+    last = last_event(conn, employee_id)
+    if last is None:
+        return "off", None
+    return state_after(day_events(conn, employee_id, last.work_date)), last
+
+
+def current_work_date(conn, employee_id: int, now: datetime) -> date:
+    """اليوم الذي تعرضه صفحة البصمة.
+
+    - إذا الموظف داخل الدوام/البريك: يوم الحضور المفتوح (حتى لو تجاوز منتصف الليل).
+    - إذا انصرف اليوم بعد منتصف الليل من وردية أمس: نعرض يوم تلك الوردية.
+    - غير ذلك: تاريخ اليوم.
+    """
+    state, last = current_state(conn, employee_id)
+    today = local_date(now)
+    if last is None:
+        return today
+    if state != "off":
+        return last.work_date
+    if last.action == CHECK_OUT and local_date(last.ts) == today:
+        return last.work_date
+    return today
+
+
+def record_punch(conn, employee_id: int, action: str, now: datetime, source: str = "mobile",
+                 **meta) -> Event:
+    """يسجل حركة بعد التحقق من صحتها. يرفع InvalidTransition إذا كانت غير مسموحة.
+
+    meta (اختياري): device_id, location_id, lat, lng, accuracy_m, distance_m,
+                    reason_id (للخروج — الافتراضي "بريك"), recorded_by, note
+    """
+    # نخزن دائماً بتوقيت UTC — الترتيب في قاعدة البيانات يعتمد على النص
+    now = now.astimezone(timezone.utc)
+    conn.execute("BEGIN IMMEDIATE")  # يمنع تسجيل حركتين متزامنتين (ضغط مزدوج)
+    try:
+        state, last = current_state(conn, employee_id)
+        next_state(state, action)
+        if last is not None and now < last.ts:
+            now = last.ts  # حماية ترتيب الحركات لو تغيّرت ساعة السيرفر
+        work_date = local_date(now) if state == "off" else last.work_date
+        cur = conn.execute(
+            "INSERT INTO attendance_events (employee_id, action, ts, work_date, source, device_id,"
+            " location_id, lat, lng, accuracy_m, distance_m, reason_id, recorded_by, note)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (employee_id, action, now.isoformat(), work_date.isoformat(), source,
+             meta.get("device_id"), meta.get("location_id"), meta.get("lat"), meta.get("lng"),
+             meta.get("accuracy_m"), meta.get("distance_m"),
+             (meta.get("reason_id") or default_reason_id(conn)) if action == "break_start" else None,
+             meta.get("recorded_by"), meta.get("note")),
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return Event(cur.lastrowid, action, now, work_date)

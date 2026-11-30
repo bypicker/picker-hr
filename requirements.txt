@@ -1,0 +1,7 @@
+fastapi>=0.115
+uvicorn>=0.30
+tzdata
+openpyxl>=3.1
+# للاختبارات
+pytest
+httpx

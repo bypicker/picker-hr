@@ -1,0 +1,286 @@
+"use strict";
+// الطلبات (اعتماد/رفض) والتقرير الشهري — للمدراء والموارد البشرية
+
+// ======================================================
+// الطلبات
+// ======================================================
+let reqFilter = "pending";
+const fmtBal = (n) => (Math.round(n * 2) / 2).toString();
+let reqData = null;
+let deciding = null;
+
+async function refreshPendingBadge() {
+  try {
+    const r = await api("/api/admin/leaves?status=pending");
+    const b = $("pending-badge");
+    b.textContent = r.pending_count;
+    b.hidden = !r.pending_count;
+    return r;
+  } catch { return null; }
+}
+window.refreshPendingBadge = refreshPendingBadge;
+
+views.requests = async function loadRequests() {
+  try {
+    reqData = await api(`/api/admin/leaves?status=${reqFilter}`);
+    const b = $("pending-badge");
+    b.textContent = reqData.pending_count; b.hidden = !reqData.pending_count;
+    renderAdminRequests();
+  } catch (err) { if (err.status !== 401) toast(err.message, true); }
+};
+
+for (const c of document.querySelectorAll("[data-req-filter]")) {
+  c.addEventListener("click", () => {
+    reqFilter = c.dataset.reqFilter;
+    for (const x of document.querySelectorAll("[data-req-filter]")) x.classList.toggle("is-active", x === c);
+    views.requests();
+  });
+}
+
+function renderAdminRequests() {
+  $("req-scope").textContent = me.role === "hr" || me.scope === "all" ? "كل الشركة" : `قسم ${me.department || "—"}`;
+  const box = $("admin-req-list");
+  box.replaceChildren();
+  const list = reqData.requests;
+  $("admin-req-empty").hidden = list.length > 0;
+  $("admin-req-empty").textContent = reqFilter === "pending" ? "ما فيه طلبات بانتظار الاعتماد 👌" : "ما فيه طلبات.";
+  for (const r of list) {
+    const card = el("article", "card req-card" + (r.status === "pending" ? " is-pending" : ""));
+    const top = el("div", "req-top");
+    const who = el("div");
+    who.append(el("div", "emp-name", r.employee_name), el("div", "emp-meta", [r.employee_code, r.department].filter(Boolean).join(" · ")));
+    top.append(who, el("span", "status " + r.status, r.status_label));
+    const what = el("div", "req-what");
+    what.append(el("strong", null, r.type_label), " · ", requestText(r));
+    card.append(top, what);
+    if (r.reason) card.append(el("p", "req-reason", `"${r.reason}"`));
+    if (r.balance_before !== undefined) {
+      const after = r.balance_before - r.days;
+      card.append(el("p", "req-balance" + (after < 0 ? " alert-text" : ""),
+        `الرصيد المتاح ${fmtBal(r.balance_before)} يوم ← بعد الاعتماد ${fmtBal(after)}`));
+    }
+    if (r.status !== "pending" && r.decided_by_name) {
+      card.append(el("p", "req-meta", `${r.status_label} بواسطة ${r.decided_by_name}` + (r.decision_note ? ` — ${r.decision_note}` : "")));
+    }
+    const acts = el("div", "req-actions");
+    if (r.status === "pending") {
+      if (r.is_mine) acts.append(el("span", "muted small", "طلبك — يعتمده غيرك"));
+      else {
+        const b = el("button", "btn btn-secondary btn-sm", "مراجعة");
+        b.addEventListener("click", () => openDecision(r));
+        acts.append(b);
+      }
+    }
+    if (me.role === "hr" && (r.status === "approved" || r.status === "pending")) {
+      const x = el("button", "btn btn-ghost btn-sm danger", "إلغاء");
+      x.addEventListener("click", () => revoke(r));
+      acts.append(x);
+    }
+    if (acts.childNodes.length) card.append(acts);
+    box.append(card);
+  }
+}
+
+function openDecision(r) {
+  deciding = r;
+  $("decide-title").textContent = `${r.type_label} — ${r.employee_name}`;
+  const info = $("decide-info");
+  info.replaceChildren(el("p", null, requestText(r)));
+  if (r.reason) info.append(el("p", "req-reason", `"${r.reason}"`));
+  $("decide-form").reset();
+  $("decide-error").hidden = true;
+  $("decide-dlg").showModal();
+}
+async function decide(decision) {
+  try {
+    await api(`/api/admin/leaves/${deciding.id}/decision`, {
+      method: "POST", body: JSON.stringify({ decision, note: $("decide-form").note.value.trim() || null }),
+    });
+    $("decide-dlg").close();
+    toast(decision === "approved" ? `تم اعتماد طلب ${deciding.employee_name}` : `تم رفض طلب ${deciding.employee_name}`);
+    views.requests();
+  } catch (err) { $("decide-error").textContent = err.message; $("decide-error").hidden = false; }
+}
+$("decide-approve").addEventListener("click", () => decide("approved"));
+$("decide-reject").addEventListener("click", () => decide("rejected"));
+
+async function revoke(r) {
+  if (!(await confirmDialog("إلغاء الطلب", `إلغاء ${r.type_label} لـ ${r.employee_name} (${requestText(r)})؟`, "إلغاء الطلب"))) return;
+  try { await api(`/api/admin/leaves/${r.id}/revoke`, { method: "POST" }); toast("تم الإلغاء"); views.requests(); }
+  catch (err) { toast(err.message, true); }
+}
+
+// ---------- تسجيل إجازة نيابة عن موظف (الموارد البشرية) ----------
+function alKind() { return $("al-form").querySelector("[name=kind]:checked").value; }
+$("al-form").addEventListener("change", () => {
+  $("al-leave").hidden = alKind() !== "leave";
+  $("al-perm").hidden = alKind() === "leave";
+  const f = $("al-form");
+  if (f.end_date.value < f.start_date.value) f.end_date.value = f.start_date.value;
+});
+$("al-new").addEventListener("click", async () => {
+  const f = $("al-form");
+  f.reset(); $("al-error").hidden = true;
+  $("al-leave").hidden = false; $("al-perm").hidden = true;
+  try {
+    const emps = (await api("/api/admin/employees")).filter((e) => e.active);
+    f.employee_id.replaceChildren(...emps.map((e) => { const o = el("option", null, `${e.name} (${e.code})`); o.value = e.id; return o; }));
+  } catch (err) { return toast(err.message, true); }
+  f.leave_type.replaceChildren(...Object.entries(reqData?.leave_types || {}).map(([k, v]) => { const o = el("option", null, v); o.value = k; return o; }));
+  f.leave_type.value = "sick";
+  const today = isoDate(new Date());
+  f.start_date.value = f.end_date.value = f.perm_date.value = today;
+  $("al-dlg").showModal();
+});
+$("al-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const body = alKind() === "leave"
+    ? { kind: "leave", leave_type: f.leave_type.value, start_date: f.start_date.value, end_date: f.end_date.value || f.start_date.value }
+    : { kind: "permission", start_date: f.perm_date.value, from_time: f.from_time.value, to_time: f.to_time.value };
+  body.employee_id = Number(f.employee_id.value);
+  body.reason = f.reason.value.trim() || null;
+  try {
+    await api("/api/admin/leaves", { method: "POST", body: JSON.stringify(body) });
+    $("al-dlg").close(); toast("تم التسجيل"); reqFilter = "all";
+    for (const x of document.querySelectorAll("[data-req-filter]")) x.classList.toggle("is-active", x.dataset.reqFilter === "all");
+    views.requests();
+  } catch (err) { $("al-error").textContent = err.message; $("al-error").hidden = false; }
+});
+
+setInterval(() => { if (token && me && !document.hidden) refreshPendingBadge(); }, 60_000);
+
+// ======================================================
+// التقرير الشهري
+// ======================================================
+const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+let month = null;    // YYYY-MM
+let monthly = null;
+const hoursText = (sec) => (sec / 3600).toFixed(1).replace(/\.0$/, "");
+
+views.monthly = async function loadMonthly() {
+  if (!month) month = isoDate(new Date()).slice(0, 7);
+  $("m-input").value = month;
+  try {
+    monthly = await api(`/api/admin/monthly?month=${month}`);
+    setTZ(monthly.timezone);
+    renderMonthly();
+  } catch (err) { if (err.status !== 401) toast(err.message, true); }
+};
+
+function renderMonthly() {
+  const r = monthly;
+  $("m-title").textContent = `التقرير الشهري — ${MONTHS[r.month - 1]} ${r.year}`;
+  const scope = r.scope === "all" ? "كل الشركة" : `قسم ${r.scope}`;
+  $("m-meta").textContent = r.through
+    ? `${scope} · من ${fmtShortDate(r.start)} إلى ${fmtShortDate(r.through)}${r.is_current ? " (الشهر جاري — اليوم الحالي لا يُحسب غياب أو نقص)" : ""}`
+    : `${scope} · الشهر لم يبدأ بعد`;
+  $("m-next").disabled = r.is_current || !r.through;
+
+  const t = r.totals;
+  const kp = [
+    ["أيام الغياب", t.absent_days, "var(--coral)", true],
+    ["أيام الإجازات", t.leave_days, "var(--beige)"],
+    ["مرات التأخير", t.late_count, "var(--coral)", true],
+    ["ساعات النقص", hoursText(t.short_seconds), "var(--coral)", true],
+    ["ساعات الإضافي", hoursText(t.overtime_seconds), "var(--deep-blue)"],
+    ["تجاوز البريك", t.break_over_count, "var(--salmon)", true],
+  ];
+  const box = $("m-kpis");
+  box.replaceChildren();
+  for (const [label, v, color, alert] of kp) {
+    const k = el("div", "kpi kpi-static" + (alert && Number(v) > 0 ? " is-alert" : ""));
+    k.style.setProperty("--kpi", color);
+    k.append(el("span", "kpi-label", label), el("span", "kpi-value", String(v)));
+    box.append(k);
+  }
+  renderMonthlyRows();
+}
+
+function renderMonthlyRows() {
+  const q = $("m-search").value.trim();
+  const list = monthly.employees.filter((e) => !q || [e.name, e.code, e.department || ""].some((s) => s.includes(q)));
+  const tbody = $("m-rows");
+  tbody.replaceChildren();
+  $("m-empty").hidden = list.length > 0;
+  for (const e of list) {
+    const tr = document.createElement("tr");
+    const who = el("div");
+    who.append(el("div", "emp-name", e.name), el("div", "emp-meta", [e.code, e.department].filter(Boolean).join(" · ")));
+    cell(tr, "", who);
+    cell(tr, "الحضور", `${e.present_days} / ${e.workdays}`, "num");
+    cell(tr, "الغياب", e.absent_days ? el("span", "alert-text", `${e.absent_days} يوم`) : "—", e.absent_days ? "" : "dim");
+    cell(tr, "الإجازات", e.leave_days ? `${e.leave_days} يوم` : "—", e.leave_days ? "" : "dim");
+    cell(tr, "التأخير", e.late_count ? el("span", "alert-text", `${e.late_count} × (${durationText(e.late_seconds)})`) : "—", e.late_count ? "" : "dim");
+    cell(tr, "ساعات العمل", `${hoursText(e.worked_seconds)} / ${hoursText(e.required_seconds)} س`, "num");
+    cell(tr, "النقص", e.short_seconds ? el("span", "alert-text", `${durationText(e.short_seconds)}`) : "—", e.short_seconds ? "" : "dim");
+    cell(tr, "الإضافي", e.overtime_seconds ? durationText(e.overtime_seconds) : "—", e.overtime_seconds ? "" : "dim");
+    cell(tr, "تجاوز البريك", e.break_over_count ? el("span", "alert-text", `${e.break_over_count} مرة`) : "—", e.break_over_count ? "" : "dim");
+    const b = el("button", "btn btn-ghost btn-sm", "الأيام");
+    b.addEventListener("click", () => openMonthDays(e));
+    cell(tr, "", b, "row-action");
+    tbody.append(tr);
+  }
+}
+
+const DAY_STATUS = {
+  absent: "غائب", off_day: "عطلة", holiday: "عطلة رسمية", on_leave: "إجازة",
+  working: "على رأس العمل", on_break: "في البريك", left_complete: "مكتمل", left_short: "ناقص",
+};
+const DAY_BADGE = { left_complete: "left_complete", left_short: "left_short", absent: "absent", working: "working", on_break: "on_break", on_leave: "on_leave", holiday: "off_day", off_day: "off_day" };
+
+async function openMonthDays(e) {
+  try {
+    const r = await api(`/api/admin/monthly/employee/${e.id}?month=${month}`);
+    $("md-title").textContent = `${e.name} — ${MONTHS[r.month - 1]} ${r.year}`;
+    $("md-meta").textContent = `حضور ${e.present_days}/${e.workdays} · غياب ${e.absent_days} · إجازات ${e.leave_days} · ساعات العمل ${hoursText(e.worked_seconds)}`;
+    const tbody = $("md-rows");
+    tbody.replaceChildren();
+    for (const d of r.employee.days.slice().reverse()) {
+      const tr = document.createElement("tr");
+      if (!d.workday) tr.className = "is-off";
+      cell(tr, "التاريخ", fmtShortDate(d.date), "num");
+      const label = d.status === "absent" && d.date === isoDate(new Date()) ? "لم يحضر بعد" : DAY_STATUS[d.status];
+      cell(tr, "الحالة", el("span", "badge " + DAY_BADGE[d.status], label));
+      cell(tr, "الحضور", d.first_check_in ? fmtTime(new Date(d.first_check_in)) : "—", "num" + (d.first_check_in ? "" : " dim"));
+      cell(tr, "الانصراف", d.last_check_out ? fmtTime(new Date(d.last_check_out)) : "—", "num" + (d.last_check_out ? "" : " dim"));
+      cell(tr, "العمل", d.first_check_in ? `${hm(d.worked_seconds)} / ${hm(d.required_seconds)}` : "—", "num" + (d.first_check_in ? "" : " dim"));
+      cell(tr, "البريك", d.break_seconds ? (d.break_over_seconds ? el("span", "alert-text", hm(d.break_seconds)) : hm(d.break_seconds)) : "—", "num" + (d.break_seconds ? "" : " dim"));
+      cell(tr, "التأخير", d.late_seconds ? el("span", "alert-text", `+${durationText(d.late_seconds)}`) : "—", d.late_seconds ? "" : "dim");
+      const notes = [];
+      if (d.holiday) notes.push(d.holiday);
+      for (const p of d.permissions) notes.push(`استئذان ${p.from}–${p.to}`);
+      if (d.overtime_seconds) notes.push(`إضافي ${durationText(d.overtime_seconds)}`);
+      cell(tr, "ملاحظات", notes.join(" · ") || "", "src");
+      tbody.append(tr);
+    }
+    $("md-dlg").showModal();
+  } catch (err) { toast(err.message, true); }
+}
+
+function shiftMonth(delta) {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  month = d.toISOString().slice(0, 7);
+  views.monthly();
+}
+$("m-prev").addEventListener("click", () => shiftMonth(-1));
+$("m-next").addEventListener("click", () => shiftMonth(1));
+$("m-input").addEventListener("change", (ev) => { if (ev.target.value) { month = ev.target.value; views.monthly(); } });
+$("m-search").addEventListener("input", () => monthly && renderMonthlyRows());
+
+$("m-export").addEventListener("click", async () => {
+  const btn = $("m-export");
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/admin/monthly.xlsx?month=${month}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "تعذّر التصدير");
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = `picker-attendance-${month}.xlsx`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast("تم تصدير الملف");
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; }
+});

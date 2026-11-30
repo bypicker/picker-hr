@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>بيكر · جهاز البصمة</title>
+  <link rel="icon" href="/static/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/kiosk.css">
+</head>
+<body class="kiosk">
+
+  <aside class="k-brand">
+    <img src="/static/logo.png" alt="بيكر PICKER" class="k-logo">
+    <div class="k-clock" id="k-clock">--:--</div>
+    <div class="k-date" id="k-date"></div>
+    <div class="k-device" id="k-device"></div>
+  </aside>
+
+  <main class="k-main">
+    <!-- إعداد الجهاز (مرة واحدة) -->
+    <section id="k-setup" class="k-panel" hidden>
+      <p class="eyebrow">DEVICE SETUP</p>
+      <h1>إعداد جهاز البصمة</h1>
+      <p class="muted">أدخل رمز الإعداد الذي أصدرته الموارد البشرية لهذا الجهاز.</p>
+      <form id="setup-form" class="k-setup-form">
+        <input id="setup-code" class="k-setup-input" required autocomplete="off" spellcheck="false" dir="ltr">
+        <p id="setup-error" class="form-error" hidden></p>
+        <button class="btn btn-primary btn-block">تفعيل الجهاز</button>
+      </form>
+    </section>
+
+    <!-- لوحة الأرقام -->
+    <section id="k-pad" class="k-panel" hidden>
+      <h1 id="pad-title">أدخل رقمك الوظيفي</h1>
+      <p id="pad-sub" class="muted">ثم الرمز السري</p>
+      <div id="pad-display" class="pad-display" dir="ltr" aria-live="polite"></div>
+      <p id="pad-error" class="pad-error" role="alert"></p>
+      <div class="keypad" id="keypad" dir="ltr"></div>
+    </section>
+
+    <!-- حالة الموظف والأزرار -->
+    <section id="k-emp" class="k-panel" hidden>
+      <div class="k-emp-head">
+        <div>
+          <p class="eyebrow" id="ke-code"></p>
+          <h1 id="ke-name"></h1>
+        </div>
+        <span id="ke-pill" class="pill"></span>
+      </div>
+      <div class="k-stats">
+        <div class="stat"><div class="stat-label">ساعات العمل</div><div class="stat-value" id="ke-worked" dir="ltr"></div><div class="stat-sub" id="ke-worked-sub"></div></div>
+        <div class="stat" id="ke-break-stat"><div class="stat-label">البريك</div><div class="stat-value" id="ke-break" dir="ltr"></div><div class="stat-sub" id="ke-break-sub"></div></div>
+      </div>
+      <div id="ke-actions" class="k-actions"></div>
+      <button id="ke-cancel" class="btn btn-ghost k-cancel">إلغاء</button>
+      <div class="k-timeout"><div id="ke-timeout-bar"></div></div>
+    </section>
+
+    <!-- نجاح -->
+    <section id="k-done" class="k-panel k-done" hidden>
+      <div class="k-check" aria-hidden="true">✓</div>
+      <h1 id="kd-title"></h1>
+      <p id="kd-name" class="kd-name"></p>
+      <p id="kd-meta" class="muted"></p>
+    </section>
+  </main>
+
+  <dialog id="confirm" class="dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-body"></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-ghost">رجوع</button>
+        <button value="ok" class="btn btn-secondary" id="confirm-ok">تأكيد</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/kiosk.js"></script>
+</body>
+</html>

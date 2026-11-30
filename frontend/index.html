@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>بيكر · البصمة</title>
+  <link rel="icon" href="/static/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+  <!-- ============ شاشة الدخول ============ -->
+  <section id="login-view" class="login" hidden>
+    <div class="login-brand">
+      <img src="/static/logo.png" alt="بيكر PICKER" class="login-logo">
+      <p class="login-tagline">بيكر… التميّز يبدأ بالاختيار.</p>
+    </div>
+    <div class="login-panel">
+      <form id="login-form" class="login-form" autocomplete="off">
+        <p class="eyebrow">PICKER HR · ATTENDANCE</p>
+        <h1>صفحة البصمة</h1>
+        <p class="muted">سجّل دخولك برقمك الوظيفي والرمز السري.</p>
+
+        <label class="field">
+          <span>الرقم الوظيفي</span>
+          <input id="code" name="code" inputmode="numeric" required autofocus>
+        </label>
+        <label class="field">
+          <span>الرمز السري (PIN)</span>
+          <input id="pin" name="pin" type="password" inputmode="numeric" minlength="4" maxlength="12" required>
+        </label>
+
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+        <button type="submit" class="btn btn-primary btn-block">دخول</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ صفحة البصمة ============ -->
+  <section id="punch-view" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="/static/logo.png" alt="بيكر" class="brand-logo">
+          <div>
+            <div class="brand-title">الحضور والانصراف</div>
+            <div class="brand-sub">Picker HR</div>
+          </div>
+        </div>
+        <div class="topbar-tools">
+          <div class="clock">
+            <div id="clock-time" class="clock-time">--:--</div>
+            <div id="clock-date" class="clock-date"></div>
+          </div>
+          <div id="bell-slot"></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="greeting">
+        <div>
+          <p class="eyebrow" id="emp-code"></p>
+          <h1 id="emp-name"></h1>
+          <p class="muted" id="emp-title"></p>
+        </div>
+        <div class="greeting-actions">
+          <a id="admin-link" class="btn btn-ghost" href="/admin" hidden>لوحة الحضور</a>
+          <button id="logout" class="btn btn-ghost">خروج</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <!-- العداد -->
+        <article class="card hero" id="hero">
+          <div class="hero-head">
+            <span id="state-pill" class="pill"></span>
+            <span id="state-since" class="muted small"></span>
+          </div>
+          <p id="day-notice" class="day-notice" hidden></p>
+
+          <div class="ring-wrap">
+            <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+              <circle class="ring-track" cx="100" cy="100" r="88"></circle>
+              <circle class="ring-bar" id="ring-bar" cx="100" cy="100" r="88"></circle>
+            </svg>
+            <div class="ring-center">
+              <div class="ring-label">ساعات العمل</div>
+              <div id="worked" class="ring-value" dir="ltr">00:00:00</div>
+              <div id="required-label" class="ring-sub"></div>
+            </div>
+          </div>
+
+          <div class="stats">
+            <div class="stat">
+              <div class="stat-label" id="remaining-label">المتبقي</div>
+              <div class="stat-value" id="remaining" dir="ltr">--:--</div>
+            </div>
+            <div class="stat" id="break-stat">
+              <div class="stat-label">البريك <span id="break-count" class="small"></span></div>
+              <div class="stat-value" id="break" dir="ltr">00:00</div>
+              <div class="stat-sub" id="break-sub"></div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">الحضور</div>
+              <div class="stat-value" id="first-in">—</div>
+            </div>
+          </div>
+          <p class="note" id="break-note">البريك لا يُحسب من ساعات الدوام.</p>
+        </article>
+
+        <!-- الأزرار + السجل -->
+        <div class="side">
+          <article class="card actions">
+            <h2>الحركة التالية</h2>
+            <div id="actions" class="action-buttons"></div>
+            <p id="action-hint" class="muted small"></p>
+            <p id="location-status" class="location-status" hidden></p>
+          </article>
+
+          <article class="card">
+            <h2>سجل اليوم</h2>
+            <ol id="timeline" class="timeline"></ol>
+            <p id="timeline-empty" class="muted">لا توجد حركات اليوم بعد.</p>
+          </article>
+
+          <article class="card" id="requests-card">
+            <div class="card-head">
+              <h2>طلباتي</h2>
+              <button class="btn btn-outline btn-sm" id="req-new">+ طلب جديد</button>
+            </div>
+            <div class="balance" id="req-balance"></div>
+            <p class="muted small" id="req-used"></p>
+            <ul class="req-list" id="req-list"></ul>
+            <p class="muted" id="req-empty" hidden>ما عندك طلبات.</p>
+          </article>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- طلب إجازة / استئذان -->
+  <dialog id="req-dlg" class="dialog">
+    <form id="req-form" method="dialog" novalidate>
+      <h2>طلب جديد</h2>
+      <div class="seg seg-full">
+        <label><input type="radio" name="kind" value="leave" checked><span>إجازة</span></label>
+        <label><input type="radio" name="kind" value="permission"><span>استئذان (ساعات)</span></label>
+      </div>
+      <div id="req-leave-fields">
+        <label class="field"><span>نوع الإجازة</span><select name="leave_type"></select></label>
+        <div class="form-grid">
+          <label class="field"><span>من تاريخ</span><input type="date" name="start_date"></label>
+          <label class="field"><span>إلى تاريخ</span><input type="date" name="end_date"></label>
+        </div>
+      </div>
+      <div id="req-perm-fields" hidden>
+        <label class="field"><span>التاريخ</span><input type="date" name="perm_date"></label>
+        <div class="form-grid">
+          <label class="field"><span>من الساعة</span><input type="time" name="from_time"></label>
+          <label class="field"><span>إلى الساعة</span><input type="time" name="to_time"></label>
+        </div>
+        <p class="muted small">مدة الاستئذان تنقص من ساعات دوامك ذاك اليوم، وإذا كان أول الدوام ما تنحسب متأخر.</p>
+      </div>
+      <label class="field"><span>السبب (اختياري)</span><textarea name="reason" rows="2" maxlength="500"></textarea></label>
+      <p class="muted small" id="req-summary"></p>
+      <p class="form-error" id="req-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close>إلغاء</button>
+        <button type="submit" class="btn btn-secondary">إرسال الطلب</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- نافذة التأكيد -->
+  <dialog id="confirm" class="dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-body"></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-ghost">رجوع</button>
+        <button value="ok" class="btn btn-secondary" id="confirm-ok">تأكيد</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

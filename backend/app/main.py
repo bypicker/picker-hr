@@ -1,0 +1,235 @@
+"""Picker HR — الواجهة البرمجية."""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import date
+from pathlib import Path
+
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from fastapi.responses import Response
+
+from . import admin_api, config, db, export, geo, hall, leaves, notify, odoo_sync, report, workday
+from .deps import bearer as _bearer, current_device, current_session, require_admin
+from .attendance import ACTIONS, InvalidTransition, summarize
+
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    import asyncio
+    db.init_db()
+    tasks = [asyncio.create_task(notify.scheduler_loop()),
+             asyncio.create_task(odoo_sync.sync_loop())] if config.SCHEDULER_ENABLED else []
+    yield
+    for t in tasks:
+        t.cancel()
+
+
+app = FastAPI(title="Picker HR", version="0.3.0", lifespan=lifespan)
+app.include_router(admin_api.router)
+app.include_router(leaves.router)
+app.include_router(notify.router)
+app.include_router(hall.router)
+
+
+class LoginIn(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    pin: str = Field(min_length=4, max_length=12)
+
+
+class PunchIn(BaseModel):
+    action: str
+    # من الجوال فقط
+    lat: float | None = None
+    lng: float | None = None
+    accuracy: float | None = Field(default=None, ge=0)
+    reason_id: int | None = None   # سبب الخروج (لحركة break_start)
+
+
+def _employee_out(emp) -> dict:
+    return {"id": emp["id"], "code": emp["code"], "name": emp["name"], "job_title": emp["job_title"],
+            "role": emp["role"], "allow_mobile": bool(emp["allow_mobile"]),
+            "department": emp["department"], "scope": emp["scope"], "email": emp["email"]}
+
+
+def _today_payload(conn, emp) -> dict:
+    now = db.utcnow()
+    work_date = db.current_work_date(conn, emp["id"], now)
+    ctx = workday.load_context(conn, work_date, work_date)
+    req = workday.day_requirements(emp, work_date, ctx)
+    summary = summarize(db.day_events(conn, emp["id"], work_date), now,
+                        req["required"], ctx.rules["break_limit_seconds"])
+    leave = req["leave"]
+    return {
+        "employee": _employee_out(emp),
+        "server_time": now,
+        "work_date": work_date,
+        "timezone": str(config.TIMEZONE),
+        "exit_reasons": hall.reasons(conn),
+        "day": {
+            "workday": req["workday"],
+            "holiday": ctx.holidays.get(work_date),
+            "leave": leaves.LEAVE_TYPES.get(leave["leave_type"]) if leave else None,
+            "permissions": [{"from": p["from_time"], "to": p["to_time"]} for p in req["perms"]],
+            "full_required_seconds": ctx.rules["required_seconds"],
+        },
+        **summary,
+    }
+
+
+# ---------- الدخول ----------
+
+@app.post("/api/auth/login")
+def login(body: LoginIn):
+    with db.connect() as conn:
+        emp = db.verify_employee(conn, body.code, body.pin)
+        if emp is None:
+            raise HTTPException(401, "الرقم الوظيفي أو الرمز غير صحيح")
+        token = db.create_session(conn, emp["id"])
+    return {"token": token, "employee": _employee_out(emp)}
+
+
+@app.post("/api/auth/logout")
+def logout(authorization: str = Header(default="")):
+    with db.connect() as conn:
+        db.delete_session(conn, _bearer(authorization))
+    return {"ok": True}
+
+
+# ---------- جهاز المصنع ----------
+
+@app.get("/api/kiosk/me")
+def kiosk_me(device=Depends(current_device)):
+    return {"id": device["id"], "name": device["name"], "location": device["location_name"],
+            "timezone": str(config.TIMEZONE), "server_time": db.utcnow()}
+
+
+@app.post("/api/kiosk/login")
+def kiosk_login(body: LoginIn, device=Depends(current_device)):
+    """جلسة قصيرة للموظف على جهاز المصنع."""
+    with db.connect() as conn:
+        emp = db.verify_employee(conn, body.code, body.pin)
+        if emp is None:
+            raise HTTPException(401, "الرقم الوظيفي أو الرمز غير صحيح")
+        token = db.create_session(conn, emp["id"], device_id=device["id"])
+        return {"token": token, **_today_payload(conn, emp)}
+
+
+# ---------- البصمة ----------
+
+@app.get("/api/attendance/today")
+def today(emp=Depends(current_session)):
+    with db.connect() as conn:
+        return _today_payload(conn, emp)
+
+
+@app.post("/api/attendance/punch")
+def punch(body: PunchIn, background: BackgroundTasks, emp=Depends(current_session)):
+    if body.action not in ACTIONS:
+        raise HTTPException(422, "حركة غير معروفة")
+    with db.connect() as conn:
+        device_id = emp["session_device_id"]
+        if device_id is not None:
+            # جهاز المصنع: الموقع معروف من الجهاز نفسه
+            device = conn.execute("SELECT location_id FROM devices WHERE id = ?", (device_id,)).fetchone()
+            source, meta = "kiosk", {"device_id": device_id, "location_id": device["location_id"]}
+        else:
+            if not emp["allow_mobile"]:
+                raise HTTPException(403, "البصمة لك من جهاز المصنع فقط")
+            check = geo.check_location(conn, body.lat, body.lng, body.accuracy)
+            if not check.ok:
+                raise HTTPException(403, check.message)
+            source = "mobile"
+            meta = {"location_id": check.location_id, "lat": body.lat, "lng": body.lng,
+                    "accuracy_m": body.accuracy, "distance_m": round(check.distance_m, 1)}
+        if body.action == "break_start":
+            meta["reason_id"] = hall.check_reason(conn, body.reason_id)
+        try:
+            event = db.record_punch(conn, emp["id"], body.action, db.utcnow(), source, **meta)
+        except InvalidTransition as exc:
+            raise HTTPException(409, str(exc))
+        payload = _today_payload(conn, emp)
+    background.add_task(odoo_sync.sync_day, emp["id"], event.work_date)
+    return payload
+
+
+# ---------- لوحة المدير ----------
+
+@app.get("/api/admin/daily")
+def admin_daily(day: date | None = Query(default=None, alias="date"), me=Depends(require_admin)):
+    now = db.utcnow()
+    with db.connect() as conn:
+        return report.daily_report(conn, day or db.local_date(now), now, viewer=me)
+
+
+def _month_arg(month: str | None) -> tuple[int, int]:
+    if not month:
+        t = db.local_date(db.utcnow())
+        return t.year, t.month
+    try:
+        y, m = map(int, month.split("-"))
+        date(y, m, 1)
+        return y, m
+    except ValueError:
+        raise HTTPException(422, "صيغة الشهر YYYY-MM")
+
+
+@app.get("/api/admin/monthly")
+def admin_monthly(month: str | None = None, me=Depends(require_admin)):
+    y, m = _month_arg(month)
+    with db.connect() as conn:
+        return report.monthly_report(conn, y, m, db.utcnow(), viewer=me)
+
+
+@app.get("/api/admin/monthly/employee/{employee_id}")
+def admin_monthly_employee(employee_id: int, month: str | None = None, me=Depends(require_admin)):
+    """أيام موظف واحد في الشهر (لتفاصيل التقرير)."""
+    y, m = _month_arg(month)
+    with db.connect() as conn:
+        rep = report.monthly_report(conn, y, m, db.utcnow(), viewer=me, with_days=True)
+    row = next((e for e in rep["employees"] if e["id"] == employee_id), None)
+    if row is None:
+        raise HTTPException(404, "الموظف غير موجود ضمن نطاقك")
+    return {**{k: v for k, v in rep.items() if k != "employees"}, "employee": row}
+
+
+@app.get("/api/admin/monthly.xlsx")
+def admin_monthly_xlsx(month: str | None = None, me=Depends(require_admin)):
+    y, m = _month_arg(month)
+    with db.connect() as conn:
+        rep = report.monthly_report(conn, y, m, db.utcnow(), viewer=me, with_days=True)
+    name = f"picker-attendance-{y}-{m:02d}.xlsx"
+    return Response(export.monthly_xlsx(rep),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/health")
+def health():
+    with db.connect() as conn:
+        return {"ok": True, "odoo_enabled": odoo_sync.enabled(conn)}
+
+
+# ---------- الصفحات ----------
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+
+
+@app.get("/")
+def index():
+    return FileResponse(FRONTEND_DIR / "index.html")
+
+
+@app.get("/kiosk")
+def kiosk_page():
+    return FileResponse(FRONTEND_DIR / "kiosk.html")
+
+
+@app.get("/admin")
+def admin_page():
+    return FileResponse(FRONTEND_DIR / "admin.html")

@@ -36,6 +36,16 @@ def odoo():
     return o
 
 
+def flexible_calendar(odoo):
+    """الجدول اللي ننصح فيه: ساعات مرنة 10 ساعات — بدون استراحة غداء يخصمها أودو."""
+    found = odoo.search_read("resource.calendar", [["name", "=", "Picker مرن 10"]], ["id"], limit=1)
+    if found:
+        return found[0]["id"]
+    return odoo.call("resource.calendar", "create", {"name": "Picker مرن 10", "flexible_hours": True,
+                                                     "hours_per_day": 10, "full_time_required_hours": 50,
+                                                     "tz": "Asia/Riyadh"})
+
+
 @pytest.fixture
 def linked(tc, odoo):  # noqa: F811
     hr = auth(tc, "1")
@@ -125,6 +135,7 @@ def test_attendance_segments_pushed(tc, linked, odoo):  # noqa: F811
     t0 = now - timedelta(hours=6)
     with db.connect() as c:
         oid = c.execute("SELECT odoo_employee_id FROM employees WHERE id = ?", (eid,)).fetchone()[0]
+        odoo.call("hr.employee", "write", [oid], {"resource_calendar_id": flexible_calendar(odoo)})
         db.record_punch(c, eid, "check_in", t0, source="kiosk")
         db.record_punch(c, eid, "break_start", t0 + timedelta(hours=2), source="kiosk")
         ev = db.record_punch(c, eid, "break_end", t0 + timedelta(hours=2, minutes=40), source="kiosk")
@@ -185,3 +196,24 @@ def test_holidays_both_ways(tc, linked, odoo):  # noqa: F811
     tc.post("/api/admin/odoo/sync", headers=linked)
     with db.connect() as c:
         assert c.execute("SELECT 1 FROM holidays WHERE odoo_id = ?", (hid,)).fetchone() is None
+
+
+def test_schedule_with_lunch_is_flagged(tc, linked, odoo):  # noqa: F811
+    code = str(secrets.randbelow(10**8) + 4 * 10**8)
+    r = tc.post("/api/admin/employees", json={"code": code, "name": "جدول", "pin": "1234"}, headers=linked)
+    with db.connect() as c:
+        oid = c.execute("SELECT odoo_employee_id FROM employees WHERE id = ?", (r.json()["id"],)).fetchone()[0]
+    std = odoo.search_read("resource.calendar", [["flexible_hours", "=", False]], ["id"], limit=1)[0]["id"]
+    others = [e["id"] for e in odoo.search_read("hr.employee", [["id", "!=", oid]], ["id"])]
+    odoo.call("hr.employee", "write", others, {"resource_calendar_id": flexible_calendar(odoo)})
+    odoo.call("hr.employee", "write", [oid], {"resource_calendar_id": std})
+    res = tc.post("/api/admin/odoo/sync", headers=linked).json()
+    assert res["result"]["schedule"]["lunch"] >= 1
+    assert res["log"][0]["kind"] == "schedule" and not res["log"][0]["ok"]
+    # ما يتكرر نفس التنبيه كل مزامنة
+    tc.post("/api/admin/odoo/sync", headers=linked)
+    with db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM sync_log WHERE kind = 'schedule'").fetchone()[0] == 1
+    odoo.call("hr.employee", "write", [oid], {"resource_calendar_id": flexible_calendar(odoo)})
+    res = tc.post("/api/admin/odoo/sync", headers=linked).json()
+    assert res["result"]["schedule"]["lunch"] == 0 and res["log"][0]["ok"]

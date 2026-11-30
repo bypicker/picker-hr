@@ -391,6 +391,40 @@ def sync_pending_attendance(conn, odoo: Odoo, days: int = 14) -> dict:
 
 
 # ======================================================
+# فحص جدول الدوام في أودو
+# ======================================================
+
+def check_schedules(conn, odoo: Odoo) -> dict:
+    """أودو يخصم "استراحة الغداء" اللي في جدول الدوام من أي حضور يغطيها — والمنصة أصلاً
+    شالت البريك من فترات العمل، فيصير الخصم مرتين. الحل: جدول "ساعات مرنة" بـ 10 ساعات."""
+    ids = [r[0] for r in conn.execute(
+        "SELECT odoo_employee_id FROM employees WHERE odoo_employee_id IS NOT NULL AND active = 1")]
+    if not ids:
+        return {"lunch": 0, "names": []}
+    emps = odoo.call("hr.employee", "read", ids, ["name", "resource_calendar_id"])
+    cal_ids = sorted({e["resource_calendar_id"][0] for e in emps if e["resource_calendar_id"]})
+    cals = {c["id"]: c for c in odoo.call("resource.calendar", "read", cal_ids, ["name", "flexible_hours"])} if cal_ids else {}
+    lunch_cals = {a["calendar_id"][0] for a in odoo.search_read(
+        "resource.calendar.attendance", [["calendar_id", "in", cal_ids], ["day_period", "=", "lunch"]],
+        ["calendar_id"])} if cal_ids else set()
+    bad = [c for c in cal_ids if c in lunch_cals and not cals[c]["flexible_hours"]]
+    names = sorted({cals[c]["name"] for c in bad})
+    return {"lunch": sum(1 for e in emps if e["resource_calendar_id"] and e["resource_calendar_id"][0] in bad),
+            "names": names}
+
+
+def _log_schedule(conn, res: dict) -> None:
+    if res["lunch"]:
+        ok, msg = False, (f"{res['lunch']} موظف جدولهم في أودو ({'، '.join(res['names'])}) فيه استراحة غداء — "
+                          "أودو بيخصمها مرة ثانية. خلّ الجدول \"ساعات مرنة\" بـ 10 ساعات في اليوم")
+    else:
+        ok, msg = True, "جداول الدوام في أودو سليمة"
+    last = conn.execute("SELECT ok, message FROM sync_log WHERE kind = 'schedule' ORDER BY id DESC LIMIT 1").fetchone()
+    if last is None or last["message"] != msg:   # ما نكرر نفس الرسالة كل 5 دقائق
+        log_sync(conn, "schedule", ok, msg)
+
+
+# ======================================================
 # المزامنة الكاملة
 # ======================================================
 
@@ -415,6 +449,12 @@ def full_sync() -> dict:
                     log_sync(conn, kind, False, str(exc))
                     if kind == "employees" and "تعذّر الوصول" in str(exc):
                         break   # أودو واقف: لا داعي نكمل
+            if "error" not in result.get("employees", {"error": 1}):
+                try:
+                    result["schedule"] = check_schedules(conn, odoo)
+                    _log_schedule(conn, result["schedule"])
+                except OdooError as exc:
+                    result["schedule"] = {"error": str(exc)}
             db.set_setting(conn, "odoo_last_sync", db.utcnow().isoformat())
             return result
     finally:

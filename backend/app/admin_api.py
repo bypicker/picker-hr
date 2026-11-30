@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date, timedelta
+from urllib.parse import urlsplit
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -396,12 +397,12 @@ class OdooIn(BaseModel):
 
 
 def _odoo_values(conn, body: OdooIn) -> dict:
-    url = body.url.strip().split("?")[0].split("#")[0].rstrip("/")   # لصق الرابط من المتصفح كما هو
+    url = body.url.strip()
     if url and not url.startswith(("https://", "http://")):
         url = "https://" + url
-    for suffix in ("/odoo", "/web"):
-        if url.endswith(suffix):
-            url = url[: -len(suffix)]
+    if url:   # لصق الرابط من المتصفح كما هو: نأخذ العنوان فقط
+        parts = urlsplit(url)
+        url = f"{parts.scheme}://{parts.netloc}"
     current = odoo_sync.get_settings(conn)
     return {"url": url, "db": body.db.strip(), "user": body.user.strip(),
             "api_key": (body.api_key or "").strip() or current["api_key"]}

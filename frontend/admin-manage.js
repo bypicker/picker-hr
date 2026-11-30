@@ -619,7 +619,7 @@ $("token-copy").addEventListener("click", async () => {
 });
 
 // ---------- الربط مع أودو ----------
-const SYNC_KIND = { employees: "الموظفين", holidays: "العطل", attendance: "الحضور" };
+const SYNC_KIND = { employees: "الموظفين", holidays: "العطل", attendance: "الحضور", schedule: "جدول الدوام" };
 let odooState = null;
 
 async function loadOdoo() {
@@ -679,8 +679,8 @@ async function runOdooSync() {
   try {
     const r = await api("/api/admin/odoo/sync", { method: "POST" });
     odooState = r; renderOdoo();
-    const failed = Object.values(r.result || {}).some((x) => x && x.error);
-    toast(r.result?.skipped || (failed ? "المزامنة فيها أخطاء — شوف السجل" : "تمت المزامنة"), failed);
+    const failed = Object.values(r.result || {}).some((x) => x && x.error) || (r.result?.schedule?.lunch > 0);
+    toast(r.result?.skipped || (failed ? "تمت المزامنة، وفيه تنبيهات — شوف السجل" : "تمت المزامنة"), failed);
     if (!failed) views.settings();
   } catch (err) { toast(err.message, true); }
   finally { b.disabled = false; b.textContent = "مزامنة الآن"; }

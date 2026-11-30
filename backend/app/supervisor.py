@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends
 
 from . import db, report
@@ -39,9 +41,12 @@ def board(me=Depends(require_staff)):
                     "break_left_seconds": limit - e["break_seconds"]}
 
         not_in, left, on_leave = [], [], []
+        on_shift = {x["id"] for x in outside + inside}   # منهم اللي حضورهم من أمس (وردية ليلية / بعد منتصف الليل)
         for e in daily["employees"]:
             if e["id"] == me["id"]:
                 continue   # حركاته من صفحة البصمة حقته
+            if e["id"] in on_shift and e["status"] == ABSENT:
+                continue
             base = {"id": e["id"], "code": e["code"], "name": e["name"], "job_title": e["job_title"],
                     "department": e["department"]}
             if e["status"] == ABSENT:
@@ -57,14 +62,15 @@ def board(me=Depends(require_staff)):
         not_in.sort(key=lambda x: (not x["shift_started"], x["name"]))
 
         dept = visible_department(me)
+        since = (now - timedelta(hours=24)).isoformat()   # الأوقات محفوظة UTC بنفس الصيغة
         recent = [dict(r) for r in conn.execute(
             "SELECT ev.id, ev.action, ev.ts, ev.source, e.name, r.name AS reason, rb.name AS recorded_by_name"
             " FROM attendance_events ev JOIN employees e ON e.id = ev.employee_id"
             " LEFT JOIN exit_reasons r ON r.id = ev.reason_id"
             " LEFT JOIN employees rb ON rb.id = ev.recorded_by"
-            " WHERE ev.work_date = ?" + (" AND COALESCE(e.department, '') = ?" if dept is not None else "") +
+            " WHERE ev.ts >= ?" + (" AND COALESCE(e.department, '') = ?" if dept is not None else "") +
             " ORDER BY ev.ts DESC, ev.id DESC LIMIT 15",
-            (today.isoformat(), dept) if dept is not None else (today.isoformat(),))]
+            (since, dept) if dept is not None else (since,))]
         exit_reasons = reasons(conn)
 
     return {

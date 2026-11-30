@@ -5,8 +5,16 @@ from zoneinfo import ZoneInfo
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# قاعدة البيانات المحلية
-DB_PATH = Path(os.getenv("PICKER_DB_PATH", BASE_DIR / "picker_hr.sqlite3"))
+# قاعدة البيانات المحلية. على Railway: القرص الدائم (Volume) لو مربوط، عشان البيانات ما تضيع مع كل تحديث
+_VOLUME = os.getenv("RAILWAY_VOLUME_MOUNT_PATH")
+DB_PATH = Path(os.getenv("PICKER_DB_PATH") or (Path(_VOLUME) / "picker_hr.sqlite3" if _VOLUME else BASE_DIR / "picker_hr.sqlite3"))
+# على سيرفر بدون قرص دائم: نحذّر في /api/health
+EPHEMERAL_DISK = bool(os.getenv("RAILWAY_ENVIRONMENT")) and not _VOLUME and not os.getenv("PICKER_DB_PATH")
+
+# أول حساب موارد بشرية على سيرفر جديد (يُنشأ مرة وحدة لو ما فيه أي موظف)
+BOOTSTRAP_CODE = os.getenv("PICKER_ADMIN_CODE", "").strip()
+BOOTSTRAP_PIN = os.getenv("PICKER_ADMIN_PIN", "").strip()
+BOOTSTRAP_NAME = os.getenv("PICKER_ADMIN_NAME", "الموارد البشرية").strip()
 
 # المنطقة الزمنية للشركة (تحدد "يوم العمل")
 TIMEZONE = ZoneInfo(os.getenv("PICKER_TZ", "Asia/Riyadh"))

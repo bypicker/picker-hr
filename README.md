@@ -54,7 +54,28 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 بعدها ادخل `/admin` وكمّل كل شي من اللوحة.
 للتجربة: `python manage.py demo` يضيف موظفين وموقع تجريبيين (الرمز 1234 للجميع، 1001 مدير، 1002 موارد بشرية).
 
-الاختبارات: `cd backend && python -m pytest -q`
+الاختبارات: `pip install -r requirements-dev.txt && cd backend && python -m pytest -q`
+
+## النشر على Railway (رابط مؤقت `….up.railway.app`)
+
+الملفات جاهزة: `Dockerfile` و`railway.json` (فحص الصحة على `/api/health`).
+
+1. railway.com ← New Project ← **Deploy from GitHub repo** ← `bypicker/picker-hr`.
+2. على الخدمة: كليك يمين ← **Attach Volume** ← المسار `/data`. **ضروري**: بدونه البيانات تضيع مع كل تحديث
+   (النظام يكتشف القرص لحاله عن طريق `RAILWAY_VOLUME_MOUNT_PATH`).
+3. **Variables**:
+   | المتغير | مثال | |
+   |---|---|---|
+   | `PICKER_ADMIN_CODE` | `1001` | رقمك الوظيفي — أول حساب موارد بشرية (يُنشأ مرة وحدة لو القاعدة فاضية) |
+   | `PICKER_ADMIN_PIN` | 6 أرقام | رمزك — غيّره من اللوحة بعد أول دخول |
+   | `PICKER_ADMIN_NAME` | اسمك | |
+   | `PICKER_PUBLIC_URL` | `https://….up.railway.app` | للروابط داخل الإيميلات |
+4. **Settings ← Networking ← Generate Domain** ← هذا رابط المنصة.
+5. افتح `/admin` وادخل، ثم الإعدادات: المواقع، الورديات، أجهزة البصمة، والربط مع أودو.
+
+عملية وحدة فقط (الجدولة ومزامنة أودو داخلها)، ولا تزيد عدد النسخ (Replicas).
+الحماية: 5 محاولات دخول غلط للرقم الوظيفي ← قفل 15 دقيقة، و20 لكل عنوان، و60 لجهاز المصنع.
+لا تشغّل `manage.py demo` على السيرفر الحقيقي — بيانات التجربة بتنرفع لأودو.
 
 ## باب صالة الإنتاج (يدوي الحين، وجاهز للربط مع القفل والبطاقات)
 

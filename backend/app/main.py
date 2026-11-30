@@ -5,14 +5,14 @@ from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from fastapi.responses import Response
 
-from . import admin_api, config, db, export, geo, hall, leaves, notify, odoo_sync, report, supervisor, workday
+from . import admin_api, config, db, export, geo, hall, leaves, notify, odoo_sync, report, supervisor, throttle, workday
 from .deps import bearer as _bearer, current_device, current_session, require_admin
 from .attendance import ACTIONS, InvalidTransition, summarize
 
@@ -32,6 +32,19 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Picker HR", version="0.3.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    if request.url.path.startswith("/api/"):
+        resp.headers.setdefault("Cache-Control", "no-store")
+    return resp
+
+
 app.include_router(admin_api.router)
 app.include_router(leaves.router)
 app.include_router(notify.router)
@@ -86,12 +99,22 @@ def _today_payload(conn, emp) -> dict:
 
 # ---------- الدخول ----------
 
+def _verify(conn, body: LoginIn, origin: tuple, origin_limit: int):
+    """التحقق من الرمز مع حد المحاولات الغلط (للرقم الوظيفي وللجهاز/العنوان)."""
+    code_key = ("code", body.code.strip())
+    throttle.check([code_key, origin])
+    emp = db.verify_employee(conn, body.code, body.pin)
+    if emp is None:
+        throttle.failed([(code_key, 5), (origin, origin_limit)])
+        raise HTTPException(401, "الرقم الوظيفي أو الرمز غير صحيح")
+    throttle.succeeded(code_key)
+    return emp
+
+
 @app.post("/api/auth/login")
-def login(body: LoginIn):
+def login(body: LoginIn, request: Request):
     with db.connect() as conn:
-        emp = db.verify_employee(conn, body.code, body.pin)
-        if emp is None:
-            raise HTTPException(401, "الرقم الوظيفي أو الرمز غير صحيح")
+        emp = _verify(conn, body, ("ip", request.client.host if request.client else "?"), 20)
         token = db.create_session(conn, emp["id"])
     return {"token": token, "employee": _employee_out(emp)}
 
@@ -115,9 +138,7 @@ def kiosk_me(device=Depends(current_device)):
 def kiosk_login(body: LoginIn, device=Depends(current_device)):
     """جلسة قصيرة للموظف على جهاز المصنع."""
     with db.connect() as conn:
-        emp = db.verify_employee(conn, body.code, body.pin)
-        if emp is None:
-            raise HTTPException(401, "الرقم الوظيفي أو الرمز غير صحيح")
+        emp = _verify(conn, body, ("device", device["id"]), 60)   # كل موظفين الصالة على نفس الجهاز
         token = db.create_session(conn, emp["id"], device_id=device["id"])
         return {"token": token, **_today_payload(conn, emp)}
 
@@ -214,7 +235,11 @@ def admin_monthly_xlsx(month: str | None = None, me=Depends(require_admin)):
 @app.get("/api/health")
 def health():
     with db.connect() as conn:
-        return {"ok": True, "odoo_enabled": odoo_sync.enabled(conn)}
+        out = {"ok": True, "odoo_enabled": odoo_sync.enabled(conn),
+               "has_employees": conn.execute("SELECT 1 FROM employees").fetchone() is not None}
+    if config.EPHEMERAL_DISK:
+        out["warning"] = "قاعدة البيانات على قرص مؤقت — اربط Volume وإلا البيانات تضيع مع كل تحديث"
+    return out
 
 
 # ---------- الصفحات ----------

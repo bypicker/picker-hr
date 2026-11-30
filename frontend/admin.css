@@ -285,3 +285,6 @@
 .odoo-log li.is-err { color: #8E2A20; }
 .odoo-log time { color: var(--muted); white-space: nowrap; }
 @media (max-width: 720px) { .odoo-grid { grid-template-columns: minmax(0, 1fr); } .odoo-log li { grid-template-columns: 18px minmax(0, 1fr); } .odoo-log li > :last-child { grid-column: 2; } }
+
+/* تنبيه إعداد السيرفر */
+.server-warning { background: #FBE9E6; color: #8E2A20; border-bottom: 2px solid var(--coral); padding: 10px 16px; text-align: center; font-weight: 600; font-size: 14px; }

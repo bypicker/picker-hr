@@ -244,6 +244,18 @@ def _migrate_roles(conn) -> None:
         conn.execute("PRAGMA foreign_keys = ON")
 
 
+def _bootstrap_admin(conn) -> None:
+    """سيرفر جديد فاضي: ننشئ حساب الموارد البشرية الأول من متغيرات البيئة."""
+    if not (config.BOOTSTRAP_CODE and config.BOOTSTRAP_PIN):
+        return
+    if conn.execute("SELECT 1 FROM employees").fetchone():
+        return
+    if len(config.BOOTSTRAP_PIN) < 4 or not config.BOOTSTRAP_PIN.isdigit():
+        raise RuntimeError("PICKER_ADMIN_PIN لازم يكون 4 أرقام أو أكثر")
+    create_employee(conn, config.BOOTSTRAP_CODE, config.BOOTSTRAP_NAME, config.BOOTSTRAP_PIN,
+                    role="hr", scope="all", department="الموارد البشرية")
+
+
 def init_db() -> None:
     with connect() as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -259,6 +271,7 @@ def init_db() -> None:
                 "INSERT INTO exit_reasons (name, alert_minutes, counts_as_work, is_default, sort) VALUES (?,?,?,?,?)",
                 [("بريك", 60, 0, 1, 1), ("دورة مياه", 10, 0, 0, 2), ("صلاة", 15, 0, 0, 3),
                  ("استلام مواد", 15, 1, 0, 4), ("مهمة من المشرف", 30, 1, 0, 5)])
+        _bootstrap_admin(conn)
         if not conn.execute("SELECT 1 FROM shifts").fetchone():
             conn.execute("INSERT INTO shifts (name, start_time, grace_minutes, is_default) VALUES (?,?,?,1)",
                          ("الدوام الرئيسي", config.SHIFT_START, config.LATE_GRACE_MINUTES))

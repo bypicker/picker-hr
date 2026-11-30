@@ -236,6 +236,17 @@ setInterval(() => {
   if (token && currentTab === "attendance" && report && report.is_today && !document.hidden) views.attendance();
 }, 30_000);
 
+// تنبيهات إعداد السيرفر (قرص مؤقت، أو سيرفر جديد بدون حسابات)
+(async () => {
+  try {
+    const h = await fetch("/api/health").then((r) => r.json());
+    const msg = h.warning || (h.has_employees ? "" :
+      "سيرفر جديد بدون حسابات: اضبط PICKER_ADMIN_CODE و PICKER_ADMIN_PIN في إعدادات السيرفر ثم أعد تشغيله");
+    $("server-warning").textContent = msg;
+    $("server-warning").hidden = !msg;
+  } catch {}
+})();
+
 // البداية بعد تحميل admin-manage.js
 window.addEventListener("DOMContentLoaded", async () => {
   if (!token) return showLogin();

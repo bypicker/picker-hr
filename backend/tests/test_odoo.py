@@ -143,6 +143,23 @@ def test_attendance_segments_pushed(tc, linked, odoo):  # noqa: F811
     assert abs(total - (6 - 40 / 60 - 5 / 60)) < 0.02   # البريك ما ينحسب
 
 
+def test_local_holidays_pushed_on_link(tc, odoo):  # noqa: F811
+    d = date.today() + timedelta(days=150 + secrets.randbelow(40))
+    with db.connect() as c:
+        for i in range(3):
+            c.execute("INSERT INTO holidays (date, name) VALUES (?, 'عيد قبل الربط')", ((d + timedelta(days=i)).isoformat(),))
+    hr = auth(tc, "1")
+    tc.put("/api/admin/odoo", json={"url": URL, "db": DB, "user": USER, "api_key": KEY}, headers=hr)
+    tc.post("/api/admin/odoo/sync", headers=hr)
+    with db.connect() as c:
+        ids = {r[0] for r in c.execute("SELECT odoo_id FROM holidays WHERE name = 'عيد قبل الربط'")}
+        assert c.execute("SELECT COUNT(*) FROM holidays WHERE name = 'عيد قبل الربط'").fetchone()[0] == 3
+    assert len(ids) == 1 and None not in ids
+    rec = odoo.call("resource.calendar.leaves", "read", list(ids), ["date_from", "date_to"])[0]
+    odoo.call("resource.calendar.leaves", "unlink", list(ids))
+    assert rec["date_from"].startswith((d - timedelta(days=1)).isoformat())   # منتصف الليل بتوقيت الرياض = 21:00 UTC
+
+
 def test_holidays_both_ways(tc, linked, odoo):  # noqa: F811
     d = date.today() + timedelta(days=200 + secrets.randbelow(100))
     r = tc.post("/api/admin/holidays", json={"date": d.isoformat(), "name": "عطلة من المنصة", "days": 2},

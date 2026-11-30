@@ -156,7 +156,7 @@ def sync_employees(conn, odoo: Odoo) -> dict:
     for r in rows:
         seen.add(r["id"])
         code = (r["barcode"] or "").strip() or f"odoo-{r['id']}"   # بدون رقم وظيفي = ما يقدر يدخل
-        if code.startswith("odoo-"):
+        if code.startswith("odoo-") and r["active"]:
             stats["no_code"] += 1
         dept = r["department_id"][1].split("/")[-1].strip() if r["department_id"] else None
         local = conn.execute("SELECT * FROM employees WHERE odoo_employee_id = ?", (r["id"],)).fetchone()
@@ -170,6 +170,8 @@ def sync_employees(conn, odoo: Odoo) -> dict:
                              (code, local["id"] if local else -1)).fetchone()
         if clash:   # رقم وظيفي مكرر بين موظفين
             vals["code"] = code = f"odoo-{r['id']}"
+        if local is None and not r["active"]:
+            continue   # موظف مؤرشف في أودو وما عندنا: ما نحتاجه
         if local is None:
             pin = (r["pin"] or "").strip() or secrets.token_hex(8)   # بدون رمز = ما يقدر يدخل
             eid = db.create_employee(conn, code, r["name"], pin, r["job_title"] or None, r["id"],
@@ -245,9 +247,11 @@ def _push_new(conn, odoo: Odoo, employee_id: int, pin: str | None = None) -> int
 # ======================================================
 
 def sync_holidays(conn, odoo: Odoo) -> dict:
-    """العطل العامة في أودو (resource.calendar.leaves بدون موظف) → جدول العطل."""
+    """العطل العامة في أودو (resource.calendar.leaves بدون موظف) → جدول العطل.
+    العطل المسجلة في المنصة قبل الربط تنرفع لأودو أولاً."""
     today = db.local_date(db.utcnow())
     start, end = today - timedelta(days=400), today + timedelta(days=400)
+    _push_local_holidays(conn, odoo, start, end)
     rows = odoo.search_read(
         "resource.calendar.leaves",
         [["resource_id", "=", False], ["date_to", ">=", _utc_str(datetime.combine(start, time(0), config.TIMEZONE))],
@@ -275,16 +279,37 @@ def sync_holidays(conn, odoo: Odoo) -> dict:
     return stats
 
 
-def push_holiday(conn, name: str, first: date, days: int) -> int | None:
-    """عطلة جديدة من المنصة → أودو. ترجع رقمها في أودو."""
-    odoo = client(conn)
-    if odoo is None:
-        return None
+def _push_local_holidays(conn, odoo: Odoo, start: date, end: date) -> None:
+    rows = conn.execute("SELECT id, date, name FROM holidays WHERE source = 'local' AND date BETWEEN ? AND ?"
+                        " ORDER BY date", (start.isoformat(), end.isoformat())).fetchall()
+    groups: list[list] = []   # الأيام المتتالية بنفس الاسم = سجل واحد في أودو
+    for r in rows:
+        g = groups[-1] if groups else None
+        if g and g[-1]["name"] == r["name"] and \
+                date.fromisoformat(r["date"]) - date.fromisoformat(g[-1]["date"]) == timedelta(days=1):
+            g.append(r)
+        else:
+            groups.append([r])
+    for g in groups:
+        first = date.fromisoformat(g[0]["date"])
+        oid = _create_holiday(odoo, g[0]["name"], first, len(g))
+        conn.executemany("UPDATE holidays SET source = 'odoo', odoo_id = ? WHERE id = ?", [(oid, r["id"]) for r in g])
+
+
+def _create_holiday(odoo: Odoo, name: str, first: date, days: int) -> int:
     start = datetime.combine(first, time(0), config.TIMEZONE)
     end = datetime.combine(first + timedelta(days=days - 1), time(23, 59, 59), config.TIMEZONE)
     return odoo.call("resource.calendar.leaves", "create",
                      {"name": name, "date_from": _utc_str(start), "date_to": _utc_str(end),
                       "resource_id": False, "calendar_id": False, "time_type": "leave"})
+
+
+def push_holiday(conn, name: str, first: date, days: int) -> int | None:
+    """عطلة جديدة من المنصة → أودو. ترجع رقمها في أودو."""
+    odoo = client(conn)
+    if odoo is None:
+        return None
+    return _create_holiday(odoo, name, first, days)
 
 
 def delete_holiday(conn, odoo_id: int) -> None:

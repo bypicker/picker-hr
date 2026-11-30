@@ -8,7 +8,7 @@ const DEFAULT_CENTER = [24.7136, 46.6753]; // الرياض
 const hasMap = () => typeof window.L !== "undefined";
 
 const WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
-const ROLE_LABEL = { employee: "موظف", manager: "مدير", hr: "موارد بشرية" };
+const ROLE_LABEL = { employee: "موظف", supervisor: "مشرف", manager: "مدير", hr: "موارد بشرية" };
 
 
 function formError(id, msg) {
@@ -32,7 +32,7 @@ const shiftName = (id) => {
 // ======================================================
 const EMP_FILTERS = [
   { key: "all", label: "الكل", test: (e) => e.active },
-  { key: "admins", label: "مدراء وموارد بشرية", test: (e) => e.active && e.role !== "employee" },
+  { key: "admins", label: "مشرفين ومدراء", test: (e) => e.active && e.role !== "employee" },
   { key: "kiosk", label: "جهاز المصنع فقط", test: (e) => e.active && !e.allow_mobile },
   { key: "inactive", label: "موقوفين", test: (e) => !e.active },
 ];
@@ -69,7 +69,7 @@ function renderEmployees() {
     cell(tr, "", who);
     cell(tr, "القسم", e.department || "—", e.department ? "" : "dim");
     const role = el("span", "role-badge role-" + e.role, ROLE_LABEL[e.role]);
-    if (e.role === "manager") role.textContent += e.scope === "all" ? " · كل الشركة" : " · قسمه";
+    if (e.role === "manager" || e.role === "supervisor") role.textContent += e.scope === "all" ? " · كل الشركة" : " · قسمه";
     cell(tr, "الدور", role);
     cell(tr, "البصمة", e.allow_mobile ? "جوال + مصنع" : "جهاز المصنع فقط");
     cell(tr, "الوردية", shiftName(e.shift_id) + (e.shift_id ? "" : " (افتراضية)"), "src");
@@ -155,7 +155,19 @@ $("eb-add").addEventListener("click", async () => {
   } catch (err) { formError("emp-error", err.message); }
 });
 
-function toggleScope() { $("scope-field").hidden = $("emp-form").querySelector("[name=role]:checked").value !== "manager"; }
+const ROLE_HINT = {
+  employee: "",
+  supervisor: "المشرف يدخل لوحة المشرف فقط: يتابع الصالة والبريكات ويسجّل بالنيابة. ما يشوف الطلبات ولا التقارير.",
+  manager: "المدير يدخل لوحة التحكم: الحضور والصالة واعتماد الطلبات والتقرير الشهري.",
+  hr: "الموارد البشرية: كل شي، ومنها الموظفين والإعدادات.",
+};
+function toggleScope() {
+  const role = $("emp-form").querySelector("[name=role]:checked").value;
+  $("scope-field").hidden = !["manager", "supervisor"].includes(role);
+  $("scope-legend").textContent = role === "supervisor" ? "المشرف يتابع" : "المدير يشوف حضور";
+  $("role-hint").textContent = ROLE_HINT[role];
+  $("role-hint").hidden = !ROLE_HINT[role];
+}
 for (const r of document.querySelectorAll("#emp-form [name=role]")) r.addEventListener("change", toggleScope);
 
 $("emp-form").addEventListener("submit", async (ev) => {

@@ -260,7 +260,7 @@ class EmployeeIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     job_title: str | None = Field(default=None, max_length=80)
     department: str | None = Field(default=None, max_length=80)
-    role: Literal["employee", "manager", "hr"] = "employee"
+    role: Literal["employee", "supervisor", "manager", "hr"] = "employee"
     allow_mobile: bool = True
     scope: Literal["department", "all"] = "department"
     shift_id: int | None = None

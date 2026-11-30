@@ -34,6 +34,13 @@ def require_admin(emp=Depends(current_session)):
     return emp
 
 
+def require_staff(emp=Depends(current_session)):
+    """المشرف والمدراء والموارد البشرية — لوحة المشرف والصالة والتسجيل بالنيابة."""
+    if emp["role"] not in ("supervisor", "manager", "hr") or emp["session_device_id"] is not None:
+        raise HTTPException(403, "هذه الصفحة للمشرفين والمدراء فقط")
+    return emp
+
+
 def require_hr(emp=Depends(require_admin)):
     """الموارد البشرية فقط — الموظفين والإعدادات."""
     if emp["role"] != "hr":

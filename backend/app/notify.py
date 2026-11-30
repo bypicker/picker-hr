@@ -105,15 +105,16 @@ def approvers_for(conn, employee_id: int) -> list[int]:
 
 
 def managers_of(conn, employee) -> list[int]:
-    """المدراء فقط (للملخصات اليومية) — إذا ما فيه مدير للقسم تروح للموارد البشرية."""
+    """للتنبيهات اليومية: مشرفين القسم + مدراؤه (وإذا ما فيه مدير تروح للموارد البشرية)."""
     dept = employee["department"] or ""
-    rows = conn.execute(
-        "SELECT id FROM employees WHERE active = 1 AND id != ? AND role = 'manager'"
-        " AND (scope = 'all' OR COALESCE(department, '') = ?)", (employee["id"], dept)).fetchall()
-    if rows:
-        return [r["id"] for r in rows]
-    return [r["id"] for r in conn.execute(
-        "SELECT id FROM employees WHERE active = 1 AND role = 'hr' AND id != ?", (employee["id"],))]
+    in_scope = lambda role: [r["id"] for r in conn.execute(  # noqa: E731
+        "SELECT id FROM employees WHERE active = 1 AND id != ? AND role = ?"
+        " AND (scope = 'all' OR COALESCE(department, '') = ?)", (employee["id"], role, dept))]
+    supervisors, managers = in_scope("supervisor"), in_scope("manager")
+    if not managers:
+        managers = [r["id"] for r in conn.execute(
+            "SELECT id FROM employees WHERE active = 1 AND role = 'hr' AND id != ?", (employee["id"],))]
+    return supervisors + [m for m in managers if m not in supervisors]
 
 
 # ======================================================

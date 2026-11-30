@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from fastapi.responses import Response
 
-from . import admin_api, config, db, export, geo, hall, leaves, notify, odoo_sync, report, workday
+from . import admin_api, config, db, export, geo, hall, leaves, notify, odoo_sync, report, supervisor, workday
 from .deps import bearer as _bearer, current_device, current_session, require_admin
 from .attendance import ACTIONS, InvalidTransition, summarize
 
@@ -36,6 +36,7 @@ app.include_router(admin_api.router)
 app.include_router(leaves.router)
 app.include_router(notify.router)
 app.include_router(hall.router)
+app.include_router(supervisor.router)
 
 
 class LoginIn(BaseModel):
@@ -233,3 +234,8 @@ def kiosk_page():
 @app.get("/admin")
 def admin_page():
     return FileResponse(FRONTEND_DIR / "admin.html")
+
+
+@app.get("/supervisor")
+def supervisor_page():
+    return FileResponse(FRONTEND_DIR / "supervisor.html")

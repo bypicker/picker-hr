@@ -70,6 +70,7 @@ $("login-form").addEventListener("submit", async (ev) => {
   $("login-error").hidden = true;
   try {
     const res = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ code: $("code").value.trim(), pin: $("pin").value }) });
+    if (res.employee.role === "supervisor") { store.set(res.token); location.href = "/supervisor"; return; }
     if (!["manager", "hr"].includes(res.employee.role)) throw new Error("لوحة التحكم للمدراء والموارد البشرية فقط");
     token = res.token; store.set(token);
     $("login-form").reset();
@@ -240,6 +241,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (!token) return showLogin();
   try {
     const r = await api("/api/attendance/today");
+    if (r.employee.role === "supervisor") { location.href = "/supervisor"; return; }
     if (!["manager", "hr"].includes(r.employee.role)) { token = null; store.clear(); return showLogin(); }
     enter(r.employee);
   } catch (err) { if (!token) showLogin(); else toast(err.message, true); }

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0C527F">
+  <title>بيكر · لوحة المشرف</title>
+  <link rel="icon" href="/static/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/admin.css">
+  <link rel="stylesheet" href="/static/supervisor.css">
+</head>
+<body class="sup">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="/static/logo.png" alt="بيكر" class="brand-logo">
+        <div>
+          <div class="brand-title">لوحة المشرف</div>
+          <div class="brand-sub" id="sup-clock">Picker HR · Supervisor</div>
+        </div>
+      </div>
+      <div class="topbar-user">
+        <button id="sound-btn" class="sound-btn" type="button" hidden aria-pressed="true" title="صوت التنبيه">🔔</button>
+        <div id="bell-slot"></div>
+        <span id="me-name" class="me-name"></span>
+        <a href="/" class="topbar-link">بصمتي</a>
+        <button id="logout" class="topbar-link" hidden>خروج</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ دخول ============ -->
+  <section id="login-view" class="container a-login" hidden>
+    <form id="login-form" class="card login-form" autocomplete="off">
+      <p class="eyebrow">SUPERVISOR</p>
+      <h1>دخول لوحة المشرف</h1>
+      <label class="field"><span>الرقم الوظيفي</span><input id="code" inputmode="numeric" required></label>
+      <label class="field"><span>الرمز السري (PIN)</span><input id="pin" type="password" inputmode="numeric" minlength="4" required></label>
+      <p id="login-error" class="form-error" hidden></p>
+      <button class="btn btn-primary btn-block">دخول</button>
+    </form>
+  </section>
+
+  <main id="board-view" class="container sup-main" hidden>
+    <p class="sup-day" id="sup-day"></p>
+
+    <!-- الأرقام -->
+    <div class="sup-tiles">
+      <a class="sup-tile t-out" href="#out-sec"><b id="t-out">0</b><span>برّا الحين</span></a>
+      <a class="sup-tile t-over" href="#out-sec"><b id="t-over">0</b><span>طوّلوا برّا</span></a>
+      <a class="sup-tile t-in" href="#in-sec"><b id="t-in">0</b><span>داخل الصالة</span></a>
+      <a class="sup-tile t-absent" href="#absent-sec"><b id="t-absent">0</b><span>ما سجّلوا حضور</span></a>
+    </div>
+
+    <!-- برّا -->
+    <section id="out-sec" class="sup-sec">
+      <div class="sup-sec-head"><h2>برّا الصالة</h2><span class="muted small">اضغط "رجع" أول ما يدخل</span></div>
+      <div class="out-grid" id="out-grid"></div>
+      <p class="sup-empty" id="out-empty" hidden>كل الموظفين داخل الصالة 👌</p>
+    </section>
+
+    <!-- داخل -->
+    <section id="in-sec" class="sup-sec">
+      <div class="sup-sec-head">
+        <h2>داخل الصالة</h2>
+        <input id="in-search" class="sup-search" type="search" placeholder="ابحث بالاسم أو الرقم">
+      </div>
+      <p class="muted small sup-hint">اضغط على الموظف لتسجيل خروجه أو انصرافه.</p>
+      <div class="in-grid" id="in-grid"></div>
+      <p class="sup-empty" id="in-empty" hidden>ما فيه أحد داخل الحين.</p>
+    </section>
+
+    <!-- ما حضروا -->
+    <section id="absent-sec" class="sup-sec">
+      <div class="sup-sec-head"><h2>ما سجّلوا حضور اليوم</h2></div>
+      <ul class="sup-list" id="absent-list"></ul>
+      <p class="sup-empty" id="absent-empty" hidden>الكل سجّل حضوره 👍</p>
+    </section>
+
+    <div class="sup-two">
+      <section class="sup-sec">
+        <div class="sup-sec-head"><h2>انصرفوا</h2></div>
+        <ul class="sup-list" id="left-list"></ul>
+        <p class="sup-empty" id="left-empty" hidden>ما أحد انصرف للحين.</p>
+        <div class="sup-sec-head sup-sub"><h2>في إجازة</h2></div>
+        <ul class="sup-list" id="leave-list"></ul>
+        <p class="sup-empty" id="leave-empty" hidden>ما أحد في إجازة اليوم.</p>
+      </section>
+      <section class="sup-sec">
+        <div class="sup-sec-head"><h2>آخر الحركات</h2></div>
+        <ol class="sup-feed" id="feed"></ol>
+      </section>
+    </div>
+  </main>
+
+  <!-- ورقة الموظف -->
+  <dialog id="emp-sheet" class="dialog sheet">
+    <div class="sheet-head">
+      <div>
+        <h2 id="es-name"></h2>
+        <p class="muted small" id="es-meta"></p>
+      </div>
+      <button type="button" class="btn btn-ghost" data-close>إغلاق</button>
+    </div>
+    <div class="es-stats" id="es-stats"></div>
+    <h3 class="es-label" id="es-out-label">سجّل خروجه — اختر السبب</h3>
+    <div class="reason-grid" id="es-reasons"></div>
+    <label class="field es-note"><span>ملاحظة (اختياري)</span><input id="es-note" maxlength="300" placeholder="مثال: نسي يبصم"></label>
+    <div class="es-actions" id="es-actions"></div>
+  </dialog>
+
+  <dialog id="confirm" class="dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-body"></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-ghost">رجوع</button>
+        <button value="ok" class="btn btn-secondary" id="confirm-ok">تأكيد</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/supervisor.js"></script>
+</body>
+</html>

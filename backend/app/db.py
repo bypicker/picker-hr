@@ -20,9 +20,9 @@ CREATE TABLE IF NOT EXISTS employees (
     department       TEXT,
     pin_salt         TEXT NOT NULL,
     pin_hash         TEXT NOT NULL,
-    role             TEXT NOT NULL DEFAULT 'employee' CHECK (role IN ('employee','manager','hr')),
+    role             TEXT NOT NULL DEFAULT 'employee' CHECK (role IN ('employee','supervisor','manager','hr')),
     allow_mobile     INTEGER NOT NULL DEFAULT 1,  -- 0 = جهاز المصنع فقط
-    scope            TEXT NOT NULL DEFAULT 'department',  -- للمدير: department | all
+    scope            TEXT NOT NULL DEFAULT 'department',  -- للمدير والمشرف: department | all
     shift_id         INTEGER REFERENCES shifts(id),
     hire_date        TEXT,                      -- تاريخ المباشرة (الأيام قبله لا تُحسب غياب)
     annual_leave_days REAL,                     -- رصيد الإجازة السنوية (فارغ = الافتراضي)
@@ -220,6 +220,30 @@ def connect():
         conn.close()
 
 
+def _migrate_roles(conn) -> None:
+    """قواعد قديمة: قيد الدور ما فيه 'supervisor' — SQLite ما يعدّل القيود، فنعيد بناء الجدول."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='employees'").fetchone()
+    if row is None or "supervisor" in row["sql"]:
+        return
+    new_sql = row["sql"].replace("CHECK (role IN ('employee','manager','hr'))",
+                                 "CHECK (role IN ('employee','supervisor','manager','hr'))")
+    new_sql = new_sql.replace("CREATE TABLE employees", "CREATE TABLE employees_new", 1)
+    cols = ", ".join(r["name"] for r in conn.execute("PRAGMA table_info(employees)"))
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(new_sql)
+        conn.execute(f"INSERT INTO employees_new ({cols}) SELECT {cols} FROM employees")
+        conn.execute("DROP TABLE employees")
+        conn.execute("ALTER TABLE employees_new RENAME TO employees")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
 def init_db() -> None:
     with connect() as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -228,6 +252,7 @@ def init_db() -> None:
                 cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
                 if column not in cols:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        _migrate_roles(conn)
         conn.executescript(SCHEMA)
         if not conn.execute("SELECT 1 FROM exit_reasons").fetchone():
             conn.executemany(

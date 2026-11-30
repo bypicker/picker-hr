@@ -54,6 +54,7 @@ function render() {
   $("emp-code").textContent = `EMPLOYEE · ${e.code}`;
   $("emp-title").textContent = e.job_title || "";
   $("admin-link").hidden = !["manager", "hr"].includes(e.role);
+  $("sup-link").hidden = e.role !== "supervisor";
   $("required-label").textContent = data.required_seconds ? `من ${hm(data.required_seconds)} ساعات` : "لا يوجد دوام مطلوب اليوم";
   $("first-in").textContent = data.first_check_in ? fmtTime(new Date(data.first_check_in)) : "—";
   $("break-count").textContent = data.break_count ? `(${data.break_count})` : "";

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from . import db, odoo_sync
 from .attendance import ACTIONS, InvalidTransition, summarize
-from .deps import current_session, require_admin, require_hr
+from .deps import current_session, require_hr, require_staff
 from .report import visible_department
 
 router = APIRouter()
@@ -53,7 +53,7 @@ def _in_scope(conn, viewer, employee_id: int):
 
 
 @router.get("/api/admin/hall")
-def hall_now(me=Depends(require_admin)):
+def hall_now(me=Depends(require_staff)):
     """مين داخل الدوام الحين، ومين برّا ومن متى وليش."""
     now = db.utcnow()
     dept = visible_department(me)
@@ -96,7 +96,7 @@ class ManualPunchIn(BaseModel):
 
 
 @router.post("/api/admin/punch")
-def manual_punch(body: ManualPunchIn, background: BackgroundTasks, me=Depends(require_admin)):
+def manual_punch(body: ManualPunchIn, background: BackgroundTasks, me=Depends(require_staff)):
     """المشرف يسجل حركة بالنيابة — تنحفظ باسمه."""
     if body.action not in ACTIONS:
         raise HTTPException(422, "حركة غير معروفة")

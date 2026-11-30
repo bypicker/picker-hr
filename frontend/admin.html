@@ -25,6 +25,7 @@
       <div class="topbar-user">
         <div id="bell-slot"></div>
         <span id="me-name"></span>
+        <a href="/supervisor" class="topbar-link">لوحة المشرف</a>
         <a href="/" class="topbar-link">صفحة البصمة</a>
         <button id="logout" class="topbar-link" hidden>خروج</button>
       </div>
@@ -347,12 +348,14 @@
         <legend>الدور</legend>
         <div class="seg">
           <label><input type="radio" name="role" value="employee"><span>موظف</span></label>
+          <label><input type="radio" name="role" value="supervisor"><span>مشرف</span></label>
           <label><input type="radio" name="role" value="manager"><span>مدير</span></label>
           <label><input type="radio" name="role" value="hr"><span>موارد بشرية</span></label>
         </div>
       </fieldset>
+      <p class="muted small" id="role-hint"></p>
       <fieldset class="seg-field" id="scope-field">
-        <legend>المدير يشوف حضور</legend>
+        <legend id="scope-legend">المدير يشوف حضور</legend>
         <div class="seg">
           <label><input type="radio" name="scope" value="department"><span>قسمه فقط</span></label>
           <label><input type="radio" name="scope" value="all"><span>كل الشركة</span></label>

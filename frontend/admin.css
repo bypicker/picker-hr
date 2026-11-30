@@ -112,6 +112,7 @@
 .role-badge { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--cream); color: var(--deep-blue); }
 .role-badge.role-manager { background: #E8EFF5; }
 .role-badge.role-hr { background: var(--deep-blue); color: var(--white); }
+.role-badge.role-supervisor { background: #FBE9E6; color: #8E2A20; }
 
 /* ---------- الإعدادات ---------- */
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }

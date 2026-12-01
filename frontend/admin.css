@@ -293,3 +293,15 @@
 /* المساءلات */
 .inq-sug-sec { margin-top: 36px; }
 .inq-sug-head h2 { margin: 0; font-size: 20px; color: var(--deep-blue); }
+.inq-settings { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
+.inq-settings .field input { font: inherit; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--beige); width: 120px; }
+.rules-grp { margin-bottom: 10px; padding: 0; }
+.rules-grp summary { cursor: pointer; padding: 14px 18px; font-weight: 700; color: var(--deep-blue); }
+.rules-scroll { overflow-x: auto; padding: 0 12px 12px; }
+.rules-tbl { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 720px; }
+.rules-tbl th { text-align: start; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 2px solid var(--beige); }
+.rules-tbl td { padding: 8px; border-bottom: 1px solid var(--cream); vertical-align: top; }
+.rules-tbl td:first-child { width: 42%; }
+.rules-tbl .rule-step { white-space: normal; max-width: 140px; }
+.rules-tbl tr.is-off { opacity: .45; }
+.rule-auto { color: var(--deep-blue); font-size: 11px; font-weight: 600; }

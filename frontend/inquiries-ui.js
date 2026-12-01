@@ -8,6 +8,13 @@ const INQ_CATEGORIES = {
   absence: "غياب", early_leave: "انصراف قبل إكمال الساعات", behavior: "سلوك أو مخالفة تعليمات", other: "أخرى",
 };
 
+let RULES_CACHE = null;
+async function violationRules() {
+  if (!RULES_CACHE) RULES_CACHE = await api("/api/violation-rules");
+  return RULES_CACHE;
+}
+const occText = (n) => (["", "أول مرة", "المرة الثانية", "المرة الثالثة", "المرة الرابعة"][n] || `المرة ${n}`);
+
 function inqDialog() {
   let d = document.getElementById("inq-dlg");
   if (!d) {
@@ -63,8 +70,9 @@ function inquiryCard(q, onOpen) {
   b.append(top, el("span", "inq-cat", q.category_label), el("p", "inq-details", q.details));
   const foot = el("div", "inq-foot");
   foot.append(el("span", null, `فتحها ${q.created_by_name}`));
-  if (q.previous_count) foot.append(el("span", "inq-prev", `سبق ${q.previous_count} خلال سنة`));
-  if (q.decision_label) foot.append(el("span", "inq-dec", q.decision_label + (q.deduction_days ? ` ${q.deduction_days} يوم` : "")));
+  if (q.occurrence > 1) foot.append(el("span", "inq-prev", occText(q.occurrence)));
+  if (q.decision_label) foot.append(el("span", "inq-dec", q.decision_label));
+  else if (q.suggested && q.can_decide) foot.append(el("span", "inq-dec", `المقترح: ${q.suggested.label}`));
   b.append(foot);
   b.addEventListener("click", () => onOpen(q));
   return b;
@@ -83,8 +91,20 @@ function openInquiry(q, { onChanged, decisions }) {
   head.append(t, close);
   d.append(head, el("span", "inq-status " + INQ_STATUS_CLASS[q.status], q.status_label));
   d.append(el("h3", "inq-h", "المخالفة"), el("p", "inq-text", q.details));
+  if (q.rule) {
+    const box = el("div", "inq-rule");
+    box.append(el("span", "inq-rule-grp", q.rule.grp), el("p", null, q.rule.text));
+    const steps = el("div", "inq-steps");
+    q.rule.steps.forEach((t, i) => {
+      if (!t) return;
+      const st = el("span", "inq-step" + (q.suggested && q.suggested.step === i + 1 ? " is-now" : ""), `${i + 1}: ${t}`);
+      steps.append(st);
+    });
+    box.append(steps);
+    d.append(box);
+  }
   d.append(el("h3", "inq-h", "أرقام البصمة لذاك اليوم"), factsGrid(q.facts || {}));
-  if (q.previous_count) d.append(el("p", "inq-prev-line", `⚠️ سبق عليه ${q.previous_count} مساءلة بقرار على نفس المخالفة خلال سنة`));
+  if (q.previous_count) d.append(el("p", "inq-prev-line", `⚠️ ${occText(q.occurrence)} — سبق عليه ${q.previous_count} بنفس المخالفة خلال ${q.repeat_days} يوم`));
 
   d.append(el("h3", "inq-h", "رد الموظف"));
   if (q.reply) {
@@ -97,13 +117,29 @@ function openInquiry(q, { onChanged, decisions }) {
 
   if (q.status === "decided") {
     d.append(el("h3", "inq-h", "القرار"),
-      el("p", "inq-text", q.decision_label + (q.deduction_days ? ` ${q.deduction_days} يوم` : "") + (q.decision_note ? ` — ${q.decision_note}` : "")),
+      el("p", "inq-text", q.decision_label + (q.decision_note ? ` — ${q.decision_note}` : "")),
       el("p", "inq-meta", `بواسطة ${q.decided_by_name}`));
   }
 
   if (q.can_decide) {
     const f = el("form", "inq-decide");
     f.append(el("h3", "inq-h", "القرار"));
+    if (q.suggested) {
+      const sug = el("div", "inq-suggest");
+      sug.append(el("span", null, `حسب اللائحة (${occText(q.occurrence)}): `), el("strong", null, q.suggested.label));
+      const apply = el("button", "btn btn-outline btn-sm", "تطبيق المقترح");
+      apply.type = "button";
+      apply.addEventListener("click", () => {
+        f.decision.value = q.suggested.decision;
+        days.hidden = q.suggested.decision !== "deduction";
+        if (q.suggested.days) di.value = q.suggested.days;
+        if (q.suggested.decision === "other_action" && !ni.value) ni.value = q.suggested.text;
+        dayHint();
+      });
+      sug.append(apply);
+      f.append(sug);
+    }
+    if (q.month_deductions) f.append(el("p", "inq-meta", `مجموع خصوماته المقررة هذا الشهر: ${q.month_deductions} يوم (الحد 5 أيام في الشهر)`));
     const seg = el("div", "inq-dec-grid");
     for (const [k, label] of Object.entries(decisions)) {
       const lab = el("label", "inq-dec-opt");
@@ -113,15 +149,26 @@ function openInquiry(q, { onChanged, decisions }) {
     }
     const days = el("label", "field inq-days");
     days.hidden = true;
-    const di = el("input"); di.type = "number"; di.name = "days"; di.min = "0.25"; di.max = "5"; di.step = "0.25"; di.value = "1";
-    days.append(el("span", null, "أيام الخصم (حتى 5 للمخالفة الواحدة)"), di);
+    const di = el("input"); di.type = "number"; di.name = "days"; di.min = "0.01"; di.max = "5"; di.step = "0.01"; di.value = "1";
+    const hint = el("small", "inq-meta");
+    const dayHint = () => {
+      const v = Number(di.value) || 0;
+      hint.textContent = v > 0 && v < 1 ? `= ${Math.round(v * 100)}% من أجر يوم` : v ? `= أجر ${v} يوم` : "";
+      if (q.month_deductions && (q.month_deductions + v) > 5) hint.textContent += " — ⚠️ يتجاوز 5 أيام هذا الشهر، والزايد ينحسم الشهر الجاي";
+    };
+    di.addEventListener("input", dayHint);
+    days.append(el("span", null, "الخصم بالأيام (0.05 = 5% من أجر يوم، والحد 5 أيام)"), di, hint);
     const note = el("label", "field");
     const ni = el("textarea"); ni.name = "note"; ni.rows = 2; ni.maxLength = 1000; ni.placeholder = "ملاحظة للموظف (اختياري)";
     note.append(el("span", null, "ملاحظة"), ni);
     const err = el("p", "form-error"); err.hidden = true;
     const go = el("button", "btn btn-secondary", "اعتماد القرار");
     f.append(seg, days, note, err, go);
-    seg.addEventListener("change", () => { days.hidden = f.decision.value !== "deduction"; });
+    seg.addEventListener("change", () => {
+      days.hidden = f.decision.value !== "deduction";
+      ni.placeholder = f.decision.value === "other_action" ? "اكتب الإجراء: تأجيل الترقية، الإحالة للتحقيق…" : "ملاحظة للموظف (اختياري)";
+      dayHint();
+    });
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       err.hidden = true;
@@ -174,18 +221,47 @@ function createInquiry(prefill, { employees = [], onCreated }) {
   for (const [k, v] of Object.entries(INQ_CATEGORIES)) cs.append(new Option(v, k));
   cs.value = prefill.category || "behavior";
   catField.append(el("span", null, "نوع المخالفة"), cs);
+  const ruleField = el("label", "field");
+  const rs = el("select");
+  rs.append(new Option("— اختر البند من لائحة الجزاءات —", ""));
+  const ruleHint = el("p", "inq-rule-hint");
+  ruleField.append(el("span", null, "البند في اللائحة"), rs, ruleHint);
+  violationRules().then(({ rules }) => {
+    const groups = {};
+    for (const r of rules) (groups[r.grp] = groups[r.grp] || []).push(r);
+    for (const [g, list] of Object.entries(groups)) {
+      const og = document.createElement("optgroup");
+      og.label = g;
+      for (const r of list) og.append(new Option(r.text.length > 90 ? r.text.slice(0, 88) + "…" : r.text, r.id));
+      rs.append(og);
+    }
+    if (prefill.violation_rule_id) rs.value = prefill.violation_rule_id;
+    previewRule();
+  }).catch(() => {});
+  async function previewRule() {
+    ruleHint.textContent = "";
+    const eid = prefill.employee_id || Number(sel && sel.value);
+    if (!rs.value || !eid || !di.value) return;
+    try {
+      const p = await api(`/api/violation-rules/preview?employee_id=${eid}&rule_id=${rs.value}&work_date=${di.value}`);
+      ruleHint.textContent = `${occText(p.occurrence)} خلال ${p.repeat_days} يوم ← الجزاء حسب اللائحة: ${p.suggested.label}`;
+    } catch {}
+  }
+  rs.addEventListener("change", previewRule);
+  di.addEventListener("change", previewRule);
+  if (sel) sel.addEventListener("change", previewRule);
   const detField = el("label", "field");
   const ta = el("textarea"); ta.rows = 3; ta.maxLength = 1000; ta.required = true; ta.value = prefill.details || "";
   ta.placeholder = "اكتب وش صار بالضبط";
   detField.append(el("span", null, "التفاصيل"), ta);
-  const note = el("p", "muted small", "أرقام البصمة لذاك اليوم تنحفظ مع المساءلة تلقائياً. الموظف يوصله إشعار ويرد من جواله، والقرار لمدير الموارد البشرية.");
+  const note = el("p", "muted small", "أرقام البصمة لذاك اليوم تنحفظ مع المساءلة تلقائياً. الموظف يوصله إشعار وله حق الرد خلال 3 أيام عمل، والقرار لمدير الموارد البشرية.");
   const err = el("p", "form-error"); err.hidden = true;
   const acts = el("div", "dialog-actions");
   const cancel = el("button", "btn btn-ghost", "رجوع"); cancel.type = "button";
   cancel.addEventListener("click", () => d.close());
   const go = el("button", "btn btn-secondary", "فتح المساءلة");
   acts.append(cancel, go);
-  f.append(empField, dateField, catField, detField, note, err, acts);
+  f.append(empField, dateField, catField, ruleField, detField, note, err, acts);
   f.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     err.hidden = true;
@@ -195,7 +271,8 @@ function createInquiry(prefill, { employees = [], onCreated }) {
     go.disabled = true;
     try {
       const q = await api("/api/inquiries", { method: "POST", body: JSON.stringify({
-        employee_id, work_date: di.value, category: cs.value, details: ta.value.trim() }) });
+        employee_id, work_date: di.value, category: cs.value, details: ta.value.trim(),
+        violation_rule_id: rs.value ? Number(rs.value) : null }) });
       d.close(); toast(`انفتحت مساءلة على ${q.employee_name} ووصله إشعار`); onCreated && onCreated(q);
     } catch (e2) { err.textContent = e2.message; err.hidden = false; go.disabled = false; }
   });
@@ -210,8 +287,9 @@ function suggestionRow(s, onCreate) {
   const info = el("div");
   const top = el("div", "sug-top");
   top.append(el("strong", null, s.name), el("span", "inq-cat", s.category_label));
-  if (s.previous_count) top.append(el("span", "inq-prev", `سبق ${s.previous_count}`));
+  if (s.occurrence > 1) top.append(el("span", "inq-prev", occText(s.occurrence)));
   info.append(top, el("span", "sug-text", s.details));
+  if (s.suggested) info.append(el("span", "sug-pen", `حسب اللائحة: ${s.suggested.label}`));
   const b = el("button", "btn btn-outline btn-sm", "فتح مساءلة");
   b.type = "button";
   b.addEventListener("click", () => onCreate(s));

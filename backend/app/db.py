@@ -91,6 +91,20 @@ CREATE TABLE IF NOT EXISTS leave_adjustments (
 );
 CREATE INDEX IF NOT EXISTS ix_adj_emp ON leave_adjustments(employee_id, year);
 
+-- لائحة المخالفات والجزاءات (من لائحة تنظيم العمل): الجزاء حسب مرة التكرار
+CREATE TABLE IF NOT EXISTS violation_rules (
+    id       INTEGER PRIMARY KEY,
+    grp      TEXT NOT NULL,                 -- الفئة: مواعيد العمل، تنظيم العمل، السلوك، السلامة
+    text     TEXT NOT NULL,
+    p1       TEXT NOT NULL DEFAULT '',      -- أول مرة: "إنذار كتابي" / "5%" / "يوم" / "فصل ..."
+    p2       TEXT NOT NULL DEFAULT '',
+    p3       TEXT NOT NULL DEFAULT '',
+    p4       TEXT NOT NULL DEFAULT '',
+    auto_key TEXT UNIQUE,                   -- ربط بالمخالفات المكتشفة من البصمة (late_15 …)
+    active   INTEGER NOT NULL DEFAULT 1,
+    sort     INTEGER NOT NULL DEFAULT 0
+);
+
 -- المساءلات: التيم ليدر يفتحها ← الموظف يرد ← مدير الموارد البشرية يقرر
 CREATE TABLE IF NOT EXISTS inquiries (
     id             INTEGER PRIMARY KEY,
@@ -104,13 +118,15 @@ CREATE TABLE IF NOT EXISTS inquiries (
     reply          TEXT,
     replied_at     TEXT,
     reply_due      TEXT NOT NULL,
-    decision       TEXT CHECK (decision IN ('no_action','verbal_warning','written_warning','deduction')),
+    decision       TEXT,                          -- no_action | verbal_warning | written_warning | deduction | other_action
     deduction_days REAL,
     decision_note  TEXT,
     decided_by     INTEGER REFERENCES employees(id),
     decided_at     TEXT,
     created_by     INTEGER NOT NULL REFERENCES employees(id),
-    created_at     TEXT NOT NULL
+    created_at     TEXT NOT NULL,
+    violation_rule_id INTEGER REFERENCES violation_rules(id),   -- البند من لائحة الجزاءات
+    occurrence     INTEGER                        -- كم مرة (مع هذي) خلال فترة التكرار وقت الإنشاء
 );
 CREATE INDEX IF NOT EXISTS idx_inquiries_emp ON inquiries(employee_id, work_date);
 
@@ -212,6 +228,8 @@ MIGRATIONS = [
     ("employees", "email", "TEXT"),
     ("holidays", "source", "TEXT NOT NULL DEFAULT 'local'"),
     ("holidays", "odoo_id", "INTEGER"),
+    ("inquiries", "violation_rule_id", "INTEGER"),
+    ("inquiries", "occurrence", "INTEGER"),
     ("attendance_events", "device_id", "INTEGER"),
     ("attendance_events", "location_id", "INTEGER"),
     ("attendance_events", "lat", "REAL"),
@@ -301,6 +319,10 @@ def init_db() -> None:
                 [("بريك", 60, 0, 1, 1), ("دورة مياه", 10, 0, 0, 2), ("صلاة", 15, 0, 0, 3),
                  ("استلام مواد", 15, 1, 0, 4), ("مهمة من المشرف", 30, 1, 0, 5)])
         _bootstrap_admin(conn)
+        if not conn.execute("SELECT 1 FROM violation_rules").fetchone():
+            from .violations_seed import RULES
+            conn.executemany("INSERT INTO violation_rules (grp, text, p1, p2, p3, p4, auto_key, sort) VALUES (?,?,?,?,?,?,?,?)",
+                             [(*r, i) for i, r in enumerate(RULES, 1)])
         if not conn.execute("SELECT 1 FROM shifts").fetchone():
             conn.execute("INSERT INTO shifts (name, start_time, grace_minutes, is_default) VALUES (?,?,?,1)",
                          ("الدوام الرئيسي", config.SHIFT_START, config.LATE_GRACE_MINUTES))

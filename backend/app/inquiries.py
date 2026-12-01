@@ -1,25 +1,29 @@
 """المساءلات: التيم ليدر (أو المدير/الموارد البشرية) يفتح مساءلة ← الموظف يرد ← مدير الموارد البشرية يقرر.
 
-- أرقام البصمة لليوم (التأخير، البريك، مرات الخروج…) تنحفظ مع المساءلة وقت إنشائها كإثبات.
-- "مقترحات": المخالفات اللي صارت في اليوم (من البصمة) وما انفتح لها مساءلة، عشان التيم ليدر يفتحها بضغطة.
-- القرار: حفظ (عذر مقبول) / تنبيه شفهي / إنذار كتابي / خصم (حتى 5 أيام للمخالفة الواحدة حسب نظام العمل).
-- للموظف مهلة رد (الافتراضي 48 ساعة). بعدها ينبَّه المدير ويقدر يقرر بدون رد.
+مبنية على لائحة تنظيم العمل المعتمدة للشركة:
+- كل مساءلة مربوطة ببند من "لائحة المخالفات والجزاءات" (violation_rules)، والجزاء المقترح حسب مرة التكرار
+  (أول/ثاني/ثالث/رابع) خلال فترة التكرار (الافتراضي 180 يوم).
+- أرقام البصمة لليوم تنحفظ مع المساءلة كإثبات، و"مقترحات" المخالفات تطلع من البصمة مربوطة بالبند المناسب
+  (التأخير بشرائحه، الانصراف المبكر، الغياب، التواجد خارج مكان العمل).
+- حق الرد خلال 3 أيام عمل، ولا تُفتح مساءلة على مخالفة مضى عليها أكثر من 30 يوم (المادة 71 من نظام العمل).
+- الخصم بالأيام أو نسبة من أجر اليوم، ولا يتجاوز أجر 5 أيام للمخالفة الواحدة.
 """
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
+import re
+from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import db, notify, report
+from . import config, db, notify, report
 from .attendance import outside_intervals
-from .deps import current_session, require_hr_manager, require_staff
+from .deps import current_session, require_hr, require_hr_manager, require_staff
 from .hall import _in_scope
 from .report import visible_department
-from .workday import ABSENT, LEFT_SHORT, at
+from .workday import ABSENT, LEFT_SHORT, at, is_workday, load_context
 
 router = APIRouter()
 
@@ -28,19 +32,22 @@ CATEGORIES = {
     "break_over": "تجاوز وقت البريك",
     "exit_overdue": "تأخر في الرجوع للصالة",
     "absence": "غياب",
-    "early_leave": "انصراف قبل إكمال الساعات",
+    "early_leave": "انصراف قبل الموعد",
     "behavior": "سلوك أو مخالفة تعليمات",
     "other": "أخرى",
 }
 DECISIONS = {
     "no_action": "حفظ — العذر مقبول",
-    "verbal_warning": "تنبيه شفهي",
+    "verbal_warning": "إنذار شفوي",
     "written_warning": "إنذار كتابي",
     "deduction": "خصم من الراتب",
+    "other_action": "إجراء آخر حسب اللائحة",
 }
 STATUS = {"awaiting_reply": "بانتظار رد الموظف", "replied": "بانتظار القرار",
           "decided": "تم القرار", "cancelled": "ملغاة"}
-REPLY_HOURS_DEFAULT = 48
+REPLY_WORKDAYS_DEFAULT = 3      # اللائحة: حق الرد خلال 3 أيام عمل
+REPEAT_DAYS_DEFAULT = 180       # فترة احتساب التكرار
+MAX_AGE_DAYS = 30               # المادة 71: لا اتهام بمخالفة مضى على كشفها أكثر من 30 يوم
 
 
 def _mins(sec: float) -> str:
@@ -51,14 +58,102 @@ def _mins(sec: float) -> str:
     return f"{h} ساعة" + (f" و{r} دقيقة" if r else "")
 
 
-def _reply_hours(conn) -> int:
-    r = conn.execute("SELECT value FROM settings WHERE key = 'inquiry_reply_hours'").fetchone()
-    return int(float(r["value"])) if r else REPLY_HOURS_DEFAULT
+def _setting(conn, key: str, default: int) -> int:
+    r = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return int(float(r["value"])) if r else default
+
+
+def reply_due(conn, now: datetime) -> datetime:
+    """نهاية ثالث يوم عمل بعد اليوم (العطل الأسبوعية والرسمية ما تنحسب)."""
+    n = _setting(conn, "inquiry_reply_workdays", REPLY_WORKDAYS_DEFAULT)
+    d = db.local_date(now)
+    ctx = load_context(conn, d, d + timedelta(days=n * 3 + 14))
+    while n > 0:
+        d += timedelta(days=1)
+        if is_workday(ctx, d):
+            n -= 1
+    return datetime.combine(d, time(23, 59, 59), config.TIMEZONE).astimezone(now.tzinfo)
 
 
 def _hr_managers(conn, exclude: int | None = None) -> list[int]:
     return [r["id"] for r in conn.execute(
         "SELECT id FROM employees WHERE active = 1 AND role = 'hr' AND id != ?", (exclude or -1,))]
+
+
+# ---------- لائحة الجزاءات ----------
+
+_DAY_WORDS = {"يوم": 1, "يومان": 2, "يومين": 2, "ثلاثة أيام": 3, "أربعة أيام": 4, "خمسة أيام": 5}
+
+
+def parse_penalty(text: str) -> dict:
+    """نص الجزاء في اللائحة ← قرار مقترح. "5%" = 0.05 من أجر يوم، "يومان" = يومين، "يوم + إنذار كتابي" …"""
+    t = (text or "").strip()
+    if any(w in t for w in ("فصل", "تأجيل", "إيقاف", "تحقيق", "نقل", "الحرمان")):
+        return {"decision": "other_action", "days": None, "label": t}
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*%", t)
+    if m:
+        return {"decision": "deduction", "days": round(float(m.group(1)) / 100, 2), "label": f"خصم {m.group(1)}% من أجر يوم"}
+    base = t.split("+")[0].strip()
+    if base in _DAY_WORDS:
+        warn = "إنذار" in t
+        days = _DAY_WORDS[base]
+        return {"decision": "deduction", "days": float(days),
+                "label": f"خصم أجر {base.replace('يومان', 'يومين')}" + (" + إنذار كتابي" if warn else "")}
+    if "شفوي" in t or "شفهي" in t:
+        return {"decision": "verbal_warning", "days": None, "label": "إنذار شفوي"}
+    if "إنذار" in t:
+        return {"decision": "written_warning", "days": None, "label": "إنذار كتابي"}
+    return {"decision": "other_action", "days": None, "label": t or "حسب اللائحة"}
+
+
+def rule_penalty(rule, occurrence: int) -> dict | None:
+    """الجزاء للمرة رقم occurrence (بعد الرابعة: الرابعة). خانة فاضية ← آخر خانة فيها جزاء."""
+    if rule is None:
+        return None
+    steps = [rule["p1"], rule["p2"], rule["p3"], rule["p4"]]
+    i = min(max(occurrence, 1), 4) - 1
+    while i > 0 and steps[i].strip() in ("", "——", "—"):
+        i -= 1
+    return {**parse_penalty(steps[i]), "text": steps[i], "step": i + 1}
+
+
+def _rule(conn, rule_id: int | None):
+    if not rule_id:
+        return None
+    return conn.execute("SELECT * FROM violation_rules WHERE id = ?", (rule_id,)).fetchone()
+
+
+def _rule_by_key(conn, key: str | None):
+    if not key:
+        return None
+    return conn.execute("SELECT * FROM violation_rules WHERE auto_key = ? AND active = 1", (key,)).fetchone()
+
+
+def occurrence(conn, employee_id: int, rule_id: int | None, category: str, work_date: date,
+               exclude_id: int | None = None) -> int:
+    """رقم المرة: المخالفات السابقة بنفس البند (اللي انعاقب عليها) خلال فترة التكرار + 1."""
+    days = _setting(conn, "inquiry_repeat_days", REPEAT_DAYS_DEFAULT)
+    where, arg = ("violation_rule_id = ?", rule_id) if rule_id else ("category = ?", category)
+    n = conn.execute(
+        f"SELECT COUNT(*) FROM inquiries WHERE employee_id = ? AND {where} AND status = 'decided'"
+        " AND decision != 'no_action' AND work_date >= ? AND work_date <= ? AND id != ?",
+        (employee_id, arg, (work_date - timedelta(days=days)).isoformat(), work_date.isoformat(),
+         exclude_id or -1)).fetchone()[0]
+    return n + 1
+
+
+def deduction_text(days: float | None) -> str:
+    if not days:
+        return ""
+    if days < 1:
+        return f"خصم {round(days * 100):g}% من أجر يوم"
+    return f"خصم أجر {days:g} يوم" if days != 2 else "خصم أجر يومين"
+
+
+def decision_text(decision: str | None, days: float | None) -> str | None:
+    if not decision:
+        return None
+    return deduction_text(days) if decision == "deduction" else DECISIONS[decision]
 
 
 # ---------- أرقام اليوم ----------
@@ -86,36 +181,45 @@ def day_facts(conn, employee_id: int, d: date, now: datetime, entry: dict | None
     return facts
 
 
-def _violations(facts: dict, d: date, today: date, now: datetime) -> list[tuple[str, str]]:
-    """المخالفات المقترحة من أرقام اليوم: (التصنيف، النص)."""
+def _late_key(sec: float) -> str:
+    m = sec / 60
+    return "late_15" if m <= 15 else "late_30" if m <= 30 else "late_60" if m <= 60 else "late_over_60"
+
+
+def _violations(facts: dict, d: date, today: date, now: datetime) -> list[tuple[str, str, str]]:
+    """المخالفات المقترحة من أرقام اليوم: (التصنيف، النص، مفتاح البند في اللائحة)."""
     out = []
-    if (facts.get("late_seconds") or 0) >= 60:
-        out.append(("late", f"تأخر {_mins(facts['late_seconds'])} عن بداية الدوام ({facts['shift_start']})"))
+    late = facts.get("late_seconds") or 0
+    if late >= 60:
+        out.append(("late", f"تأخر {_mins(late)} عن بداية الدوام ({facts['shift_start']})", _late_key(late)))
     if (facts.get("break_over_seconds") or 0) >= 60:
-        out.append(("break_over", f"تجاوز وقت البريك المسموح بـ {_mins(facts['break_over_seconds'])}"))
+        out.append(("break_over", f"تجاوز وقت البريك المسموح بـ {_mins(facts['break_over_seconds'])}", "out_of_place"))
     over = [x for x in facts.get("overdue_exits", []) if not x["counts_as_work"]]
     if over:
         parts = "، ".join(f"{x['reason']} {x['minutes']} د (المسموح {x['allowed']})" for x in over)
-        out.append(("exit_overdue", f"تأخر في الرجوع للصالة: {parts}"))
+        out.append(("exit_overdue", f"تأخر في الرجوع للصالة: {parts}", "out_of_place"))
     if facts.get("status") == ABSENT:
         start = facts.get("shift_start")
         if d < today or (start and now >= at(d, start) + timedelta(hours=1)):
-            out.append(("absence", "غياب بدون إجازة أو استئذان معتمد"))
+            out.append(("absence", "غياب يوم بدون إجازة أو استئذان معتمد", "absence_1"))
     if facts.get("status") == LEFT_SHORT:
-        out.append(("early_leave", f"انصرف بعد {_mins(facts['worked_seconds'] or 0)} عمل من أصل "
-                                   f"{_mins(facts['required_seconds'] or 0)}"))
+        short = (facts.get("required_seconds") or 0) - (facts.get("worked_seconds") or 0)
+        out.append(("early_leave", f"انصرف قبل إكمال الساعات: عمل {_mins(facts['worked_seconds'] or 0)} من أصل "
+                                   f"{_mins(facts['required_seconds'] or 0)} (ناقص {_mins(short)})",
+                    "early_15" if short <= 15 * 60 else "early_over_15"))
     return out
 
 
+def _month_deductions(conn, employee_id: int, now: datetime, exclude_id: int | None = None) -> float:
+    """مجموع أيام الخصم المقررة على الموظف هذا الشهر (الحد 5 أيام في الشهر)."""
+    month = db.local_date(now).strftime("%Y-%m")
+    rows = conn.execute("SELECT decided_at, deduction_days FROM inquiries WHERE employee_id = ? AND decision = 'deduction'"
+                        " AND status = 'decided' AND id != ?", (employee_id, exclude_id or -1)).fetchall()
+    return round(sum(r["deduction_days"] or 0 for r in rows
+                     if db.local_date(datetime.fromisoformat(r["decided_at"])).strftime("%Y-%m") == month), 2)
+
+
 # ---------- العرض ----------
-
-def _previous(conn, employee_id: int, category: str, before_id: int | None, ref: date) -> int:
-    """كم مرة انعاقب على نفس المخالفة خلال آخر سنة (عشان التدرج في العقوبة)."""
-    return conn.execute(
-        "SELECT COUNT(*) FROM inquiries WHERE employee_id = ? AND category = ? AND status = 'decided'"
-        " AND decision != 'no_action' AND work_date >= ? AND id != ?",
-        (employee_id, category, (ref - timedelta(days=365)).isoformat(), before_id or -1)).fetchone()[0]
-
 
 SELECT = ("SELECT q.*, e.name AS employee_name, e.code AS employee_code, e.department, e.job_title,"
           " c.name AS created_by_name, d.name AS decided_by_name"
@@ -128,15 +232,25 @@ def _out(conn, r, me=None, now: datetime | None = None) -> dict:
     o["facts"] = json.loads(r["facts"]) if r["facts"] else {}
     o["category_label"] = CATEGORIES.get(r["category"], r["category"])
     o["status_label"] = STATUS[r["status"]]
-    o["decision_label"] = DECISIONS.get(r["decision"]) if r["decision"] else None
+    o["decision_label"] = decision_text(r["decision"], r["deduction_days"])
     now = now or db.utcnow()
     o["reply_overdue"] = r["status"] == "awaiting_reply" and now.isoformat() > r["reply_due"]
+    rule = _rule(conn, r["violation_rule_id"])
+    o["rule"] = {"id": rule["id"], "grp": rule["grp"], "text": rule["text"],
+                 "steps": [rule["p1"], rule["p2"], rule["p3"], rule["p4"]]} if rule else None
     if me is not None:
         open_ = r["status"] in ("awaiting_reply", "replied")
         o["can_decide"] = me["role"] == "hr" and open_ and r["employee_id"] != me["id"]
         o["can_cancel"] = open_ and (me["id"] == r["created_by"] or me["role"] in db.HR_ROLES)
-        o["previous_count"] = _previous(conn, r["employee_id"], r["category"], r["id"],
-                                        date.fromisoformat(r["work_date"]))
+        # رقم المرة محسوب الحين (ممكن انقرر في مخالفات قبلها بعد ما انفتحت)
+        n = occurrence(conn, r["employee_id"], r["violation_rule_id"], r["category"],
+                       date.fromisoformat(r["work_date"]), r["id"]) if open_ else r["occurrence"]
+        o["occurrence"] = n
+        o["previous_count"] = (n or 1) - 1
+        o["suggested"] = rule_penalty(rule, n or 1) if rule else None
+        o["repeat_days"] = _setting(conn, "inquiry_repeat_days", REPEAT_DAYS_DEFAULT)
+        if o["can_decide"]:
+            o["month_deductions"] = _month_deductions(conn, r["employee_id"], now)
     return o
 
 
@@ -157,6 +271,7 @@ class InquiryIn(BaseModel):
     work_date: date
     category: Literal["late", "break_over", "exit_overdue", "absence", "early_leave", "behavior", "other"]
     details: str = Field(min_length=3, max_length=1000)
+    violation_rule_id: int | None = None      # البند من لائحة الجزاءات
 
 
 @router.get("/api/inquiries/suggestions")
@@ -178,12 +293,16 @@ def suggestions(day: date | None = None, me=Depends(require_staff)):
             if not _can_target(me, {"id": e["id"], "role": roles[e["id"]]["role"]}):
                 continue
             facts = day_facts(conn, e["id"], d, now, entry=e)
-            for cat, text in _violations(facts, d, today, now):
+            for cat, text, key in _violations(facts, d, today, now):
                 if (e["id"], cat) in taken:
                     continue
+                rule = _rule_by_key(conn, key)
+                n = occurrence(conn, e["id"], rule["id"] if rule else None, cat, d)
                 out.append({"employee_id": e["id"], "name": e["name"], "code": e["code"],
                             "job_title": e["job_title"], "category": cat, "category_label": CATEGORIES[cat],
-                            "details": text, "previous_count": _previous(conn, e["id"], cat, None, d)})
+                            "details": text, "violation_rule_id": rule["id"] if rule else None,
+                            "rule_text": rule["text"] if rule else None, "occurrence": n,
+                            "previous_count": n - 1, "suggested": rule_penalty(rule, n)})
     order = list(CATEGORIES)
     out.sort(key=lambda x: (order.index(x["category"]), x["name"]))
     return {"work_date": d, "suggestions": out, "categories": CATEGORIES}
@@ -194,7 +313,12 @@ def create(body: InquiryIn, me=Depends(require_staff)):
     now = db.utcnow()
     if body.work_date > db.local_date(now):
         raise HTTPException(422, "التاريخ في المستقبل")
+    if body.work_date < db.local_date(now) - timedelta(days=MAX_AGE_DAYS):
+        raise HTTPException(422, f"ما تنفتح مساءلة على مخالفة مضى عليها أكثر من {MAX_AGE_DAYS} يوم (المادة 71 من نظام العمل)")
     with db.connect() as conn:
+        rule = _rule(conn, body.violation_rule_id)
+        if body.violation_rule_id and (rule is None or not rule["active"]):
+            raise HTTPException(422, "البند غير موجود في لائحة الجزاءات")
         emp = _in_scope(conn, me, body.employee_id)
         if emp["id"] == me["id"]:
             raise HTTPException(403, "ما تقدر تفتح مساءلة على نفسك")
@@ -206,15 +330,24 @@ def create(body: InquiryIn, me=Depends(require_staff)):
         if dup and body.category not in ("behavior", "other"):
             raise HTTPException(409, f"فيه مساءلة مفتوحة على {emp['name']} لنفس المخالفة في هذا اليوم")
         facts = day_facts(conn, emp["id"], body.work_date, now)
-        due = now + timedelta(hours=_reply_hours(conn))
+        rule_id = body.violation_rule_id
+        if rule_id is None:   # بدون بند: نحدده من نوع المخالفة وأرقام البصمة (مثلاً شريحة التأخير)
+            for cat, _, key in _violations(facts, body.work_date, db.local_date(now), now):
+                if cat == body.category and (r := _rule_by_key(conn, key)):
+                    rule_id = r["id"]
+                    break
+        due = reply_due(conn, now)
+        n = occurrence(conn, emp["id"], rule_id, body.category, body.work_date)
         iid = conn.execute(
-            "INSERT INTO inquiries (employee_id, work_date, category, details, facts, reply_due, created_by, created_at)"
-            " VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO inquiries (employee_id, work_date, category, details, facts, reply_due, created_by, created_at,"
+            " violation_rule_id, occurrence) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (emp["id"], body.work_date.isoformat(), body.category, body.details.strip(),
-             json.dumps(facts, default=str, ensure_ascii=False), due.isoformat(), me["id"], now.isoformat())).lastrowid
+             json.dumps(facts, default=str, ensure_ascii=False), due.isoformat(), me["id"], now.isoformat(),
+             rule_id, n)).lastrowid
         cat = CATEGORIES[body.category]
+        due_txt = due.astimezone(config.TIMEZONE).strftime("%Y-%m-%d")
         notify.notify(conn, emp["id"], "inquiry_new", f"وصلتك مساءلة: {cat}",
-                      f"{body.details.strip()} — الرد خلال {_reply_hours(conn)} ساعة", "/#inquiries",
+                      f"{body.details.strip()} — لك حق الرد إلى نهاية يوم {due_txt}", "/#inquiries",
                       f"inquiry_new:{iid}")
         notify.notify_many(conn, _hr_managers(conn, exclude=me["id"]), "inquiry_created",
                            f"مساءلة جديدة على {emp['name']}", f"{cat} — فتحها {me['name']}",
@@ -250,7 +383,7 @@ def list_inquiries(status: Literal["open", "awaiting_reply", "replied", "decided
 
 
 class DecisionIn(BaseModel):
-    decision: Literal["no_action", "verbal_warning", "written_warning", "deduction"]
+    decision: Literal["no_action", "verbal_warning", "written_warning", "deduction", "other_action"]
     deduction_days: float | None = Field(default=None, gt=0, le=5)
     note: str | None = Field(default=None, max_length=1000)
 
@@ -260,8 +393,10 @@ def decide(inquiry_id: int, body: DecisionIn, me=Depends(require_hr_manager)):
     if body.decision == "deduction":
         if not body.deduction_days:
             raise HTTPException(422, "حدد أيام الخصم (حتى 5 أيام للمخالفة الواحدة)")
-        if body.deduction_days * 4 != int(body.deduction_days * 4):
-            raise HTTPException(422, "الخصم بالأيام أو أجزائها: ربع، نص، يوم…")
+        if abs(round(body.deduction_days * 100) - body.deduction_days * 100) > 1e-6:
+            raise HTTPException(422, "الخصم بالأيام أو نسبة من أجر اليوم (مثلاً 0.05 = 5%)")
+    if body.decision == "other_action" and not (body.note or "").strip():
+        raise HTTPException(422, "اكتب الإجراء (مثلاً: تأجيل الترقية، أو الإحالة للتحقيق)")
     days = body.deduction_days if body.decision == "deduction" else None
     now = db.utcnow()
     with db.connect() as conn:
@@ -276,7 +411,7 @@ def decide(inquiry_id: int, body: DecisionIn, me=Depends(require_hr_manager)):
         conn.execute("UPDATE inquiries SET status = 'decided', decision = ?, deduction_days = ?, decision_note = ?,"
                      " decided_by = ?, decided_at = ? WHERE id = ?",
                      (body.decision, days, note, me["id"], now.isoformat(), inquiry_id))
-        label = DECISIONS[body.decision] + (f" {days:g} يوم" if days else "")
+        label = decision_text(body.decision, days)
         notify.notify(conn, r["employee_id"], "inquiry_decided", f"قرار المساءلة: {label}",
                       (CATEGORIES[r["category"]] + (f" — {note}" if note else "")), "/#inquiries",
                       f"inquiry_decided:{inquiry_id}")
@@ -301,6 +436,79 @@ def cancel(inquiry_id: int, me=Depends(require_staff)):
                      (me["id"], db.utcnow().isoformat(), inquiry_id))
         notify.notify(conn, r["employee_id"], "inquiry_cancelled", "انلغت المساءلة",
                       CATEGORIES.get(r["category"]), "/#inquiries", f"inquiry_cancelled:{inquiry_id}")
+    return {"ok": True}
+
+
+# ---------- لائحة الجزاءات (عرض وتعديل) ----------
+
+def _rule_out(r) -> dict:
+    return {**dict(r), "active": bool(r["active"]), "steps": [r["p1"], r["p2"], r["p3"], r["p4"]]}
+
+
+@router.get("/api/violation-rules")
+def list_rules(include_inactive: bool = False, me=Depends(require_staff)):
+    with db.connect() as conn:
+        sql = "SELECT * FROM violation_rules" + ("" if include_inactive else " WHERE active = 1") + " ORDER BY sort, id"
+        rules = [_rule_out(r) for r in conn.execute(sql)]
+        return {"rules": rules,
+                "repeat_days": _setting(conn, "inquiry_repeat_days", REPEAT_DAYS_DEFAULT),
+                "reply_workdays": _setting(conn, "inquiry_reply_workdays", REPLY_WORKDAYS_DEFAULT)}
+
+
+@router.get("/api/violation-rules/preview")
+def preview_rule(employee_id: int, rule_id: int, work_date: date, me=Depends(require_staff)):
+    """قبل فتح المساءلة: كم مرة هذي، والجزاء حسب اللائحة."""
+    with db.connect() as conn:
+        _in_scope(conn, me, employee_id)
+        rule = _rule(conn, rule_id)
+        if rule is None:
+            raise HTTPException(404, "البند غير موجود")
+        n = occurrence(conn, employee_id, rule_id, "other", work_date)
+        return {"occurrence": n, "suggested": rule_penalty(rule, n),
+                "repeat_days": _setting(conn, "inquiry_repeat_days", REPEAT_DAYS_DEFAULT)}
+
+
+class RuleIn(BaseModel):
+    grp: str = Field(min_length=2, max_length=80)
+    text: str = Field(min_length=3, max_length=600)
+    p1: str = Field(min_length=1, max_length=200)
+    p2: str = Field(default="", max_length=200)
+    p3: str = Field(default="", max_length=200)
+    p4: str = Field(default="", max_length=200)
+    active: bool = True
+
+
+@router.post("/api/admin/violation-rules")
+def create_rule(body: RuleIn, me=Depends(require_hr)):
+    with db.connect() as conn:
+        sort = conn.execute("SELECT COALESCE(MAX(sort), 0) + 1 FROM violation_rules").fetchone()[0]
+        rid = conn.execute("INSERT INTO violation_rules (grp, text, p1, p2, p3, p4, active, sort) VALUES (?,?,?,?,?,?,?,?)",
+                           (body.grp.strip(), body.text.strip(), body.p1.strip(), body.p2.strip(), body.p3.strip(),
+                            body.p4.strip(), 1 if body.active else 0, sort)).lastrowid
+        return _rule_out(conn.execute("SELECT * FROM violation_rules WHERE id = ?", (rid,)).fetchone())
+
+
+@router.put("/api/admin/violation-rules/{rule_id}")
+def update_rule(rule_id: int, body: RuleIn, me=Depends(require_hr)):
+    with db.connect() as conn:
+        if _rule(conn, rule_id) is None:
+            raise HTTPException(404, "البند غير موجود")
+        conn.execute("UPDATE violation_rules SET grp = ?, text = ?, p1 = ?, p2 = ?, p3 = ?, p4 = ?, active = ? WHERE id = ?",
+                     (body.grp.strip(), body.text.strip(), body.p1.strip(), body.p2.strip(), body.p3.strip(),
+                      body.p4.strip(), 1 if body.active else 0, rule_id))
+        return _rule_out(conn.execute("SELECT * FROM violation_rules WHERE id = ?", (rule_id,)).fetchone())
+
+
+class InquirySettingsIn(BaseModel):
+    repeat_days: int = Field(ge=30, le=730)
+    reply_workdays: int = Field(ge=1, le=15)
+
+
+@router.put("/api/admin/inquiry-settings")
+def inquiry_settings(body: InquirySettingsIn, me=Depends(require_hr)):
+    with db.connect() as conn:
+        db.set_setting(conn, "inquiry_repeat_days", body.repeat_days)
+        db.set_setting(conn, "inquiry_reply_workdays", body.reply_workdays)
     return {"ok": True}
 
 

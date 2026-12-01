@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app import config, db, inquiries
 from app.workday import at
 
-D = date(2026, 10, 12)
+D = date.today() - timedelta(days=7)   # قريب: المساءلة ما تنفتح على مخالفة أقدم من 30 يوم
 
 
 @pytest.fixture
@@ -124,9 +124,9 @@ def test_full_cycle(setup):
     assert tc.post(f"/api/inquiries/{q['id']}/decide", json=dec, headers=tl).status_code == 403
     assert tc.post(f"/api/inquiries/{q['id']}/decide", json=dec, headers=spec).status_code == 403
     assert tc.post(f"/api/inquiries/{q['id']}/decide", json={**dec, "deduction_days": 6}, headers=mgr).status_code == 422
-    assert tc.post(f"/api/inquiries/{q['id']}/decide", json={**dec, "deduction_days": 0.3}, headers=mgr).status_code == 422
+    assert tc.post(f"/api/inquiries/{q['id']}/decide", json={**dec, "deduction_days": 0.333}, headers=mgr).status_code == 422
     r = tc.post(f"/api/inquiries/{q['id']}/decide", json=dec, headers=mgr)
-    assert r.status_code == 200 and r.json()["decision_label"] == "خصم من الراتب" and r.json()["deduction_days"] == 0.5
+    assert r.status_code == 200 and r.json()["decision_label"] == "خصم 50% من أجر يوم" and r.json()["deduction_days"] == 0.5
     assert "inquiry_decided" in kinds(ids["w1"]) and "inquiry_decided" in kinds(ids["tl"])
     assert tc.post(f"/api/inquiries/{q['id']}/cancel", headers=tl).status_code == 409
 
@@ -169,10 +169,83 @@ def test_no_reply_alerts_manager_once(setup):
     tc, ids = setup
     q = tc.post("/api/inquiries", json={"employee_id": ids["w2"], "work_date": str(D), "category": "absence",
                                         "details": "غياب بدون عذر"}, headers=auth(tc, "3")).json()
-    later = db.utcnow() + timedelta(hours=49)
+    later = db.utcnow() + timedelta(days=10)   # 3 أيام عمل + العطل
     with db.connect() as c:
         assert inquiries.check_overdue_replies(c, db.utcnow()) == 0
         assert inquiries.check_overdue_replies(c, later) == 1
         assert inquiries.check_overdue_replies(c, later) == 0
     lst = tc.get("/api/inquiries", headers=auth(tc, "1")).json()["inquiries"]
     assert lst[0]["id"] == q["id"]
+
+
+
+# ---------- لائحة الجزاءات ----------
+
+def test_rules_seeded_and_penalties(setup):
+    from app.inquiries import parse_penalty, rule_penalty
+    tc, ids = setup
+    rules = tc.get("/api/violation-rules", headers=auth(tc, "3")).json()
+    assert len(rules["rules"]) == 50 and rules["reply_workdays"] == 3 and rules["repeat_days"] == 180
+    late15 = next(r for r in rules["rules"] if r["auto_key"] == "late_15")
+    assert late15["steps"] == ["إنذار كتابي", "5%", "10%", "20%"]
+    assert [rule_penalty(late15, n)["label"] for n in (1, 2, 4, 7)] == \
+        ["إنذار كتابي", "خصم 5% من أجر يوم", "خصم 20% من أجر يوم", "خصم 20% من أجر يوم"]
+    assert parse_penalty("يومان") == {"decision": "deduction", "days": 2.0, "label": "خصم أجر يومين"}
+    fire = next(r for r in rules["rules"] if r["auto_key"] == "absence_over_15")
+    assert rule_penalty(fire, 3)["decision"] == "other_action" and rule_penalty(fire, 3)["step"] == 1
+
+
+def test_suggestion_maps_to_rule_and_escalates(setup):
+    tc, ids = setup
+    tl, mgr = auth(tc, "3"), auth(tc, "1")
+    s = tc.get(f"/api/inquiries/suggestions?day={D}", headers=tl).json()["suggestions"]
+    late = next(x for x in s if x["category"] == "late")        # تأخر 40 دقيقة ← شريحة 30-60
+    assert "أكثر من (30) دقيقة لغاية (60)" in late["rule_text"] and late["occurrence"] == 1
+    assert late["suggested"]["label"] == "خصم 25% من أجر يوم"
+    early = next(x for x in s if x["category"] == "early_leave")
+    assert "يتجاوز (15) دقيقة" in early["rule_text"]
+    absent = next(x for x in s if x["category"] == "absence")
+    assert absent["suggested"]["label"] == "خصم 50% من أجر يوم"
+
+    # المرة الأولى: ينقرر ← المرة الثانية بنفس البند يطلع لها الجزاء الثاني
+    q = tc.post("/api/inquiries", json={"employee_id": ids["w1"], "work_date": str(D), "category": "late",
+                                        "details": late["details"], "violation_rule_id": late["violation_rule_id"]},
+                headers=tl).json()
+    assert q["occurrence"] == 1 and q["rule"]["text"] == late["rule_text"]
+    dq = tc.get("/api/inquiries?status=open", headers=mgr).json()["inquiries"][0]
+    assert dq["suggested"]["days"] == 0.25 and dq["month_deductions"] == 0
+    tc.post(f"/api/inquiries/{q['id']}/decide", json={"decision": "deduction", "deduction_days": 0.25}, headers=mgr)
+    D2 = D + timedelta(days=2)
+    with db.connect() as c:
+        db.record_punch(c, ids["w1"], "check_in", at(D2, "08:50"))
+    s2 = tc.get(f"/api/inquiries/suggestions?day={D2}", headers=tl).json()["suggestions"]
+    late2 = next(x for x in s2 if x["category"] == "late" and x["employee_id"] == ids["w1"])
+    assert late2["occurrence"] == 2 and late2["suggested"]["label"] == "خصم 50% من أجر يوم"
+    pv = tc.get(f"/api/violation-rules/preview?employee_id={ids['w1']}&rule_id={late['violation_rule_id']}"
+                f"&work_date={D2}", headers=tl).json()
+    assert pv["occurrence"] == 2
+
+
+def test_other_action_needs_note_and_old_violation_blocked(setup):
+    tc, ids = setup
+    tl, mgr = auth(tc, "3"), auth(tc, "1")
+    old = date.today() - timedelta(days=45)
+    r = tc.post("/api/inquiries", json={"employee_id": ids["w1"], "work_date": str(old), "category": "behavior",
+                                        "details": "مخالفة قديمة"}, headers=tl)
+    assert r.status_code == 422 and "30" in r.json()["detail"]
+    q = tc.post("/api/inquiries", json={"employee_id": ids["w1"], "work_date": str(date.today()),
+                                        "category": "behavior", "details": "تشاجر مع زميل"}, headers=tl).json()
+    assert tc.post(f"/api/inquiries/{q['id']}/decide", json={"decision": "other_action"}, headers=mgr).status_code == 422
+    assert tc.post(f"/api/inquiries/{q['id']}/decide", json={"decision": "other_action", "note": "إحالة للتحقيق"},
+                   headers=mgr).status_code == 200
+
+
+def test_reply_due_is_three_workdays(setup):
+    from app.inquiries import reply_due
+    from datetime import datetime, timezone
+    tc, ids = setup
+    with db.connect() as c:
+        db.set_setting(c, "work_days", "6,0,1,2,3")      # الأحد إلى الخميس
+        wed = datetime(2026, 10, 14, 9, 0, tzinfo=timezone.utc)   # الأربعاء
+        due = reply_due(c, wed)
+    assert due.astimezone(config.TIMEZONE).date() == date(2026, 10, 19)   # الخميس، الأحد، الاثنين

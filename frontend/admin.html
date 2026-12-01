@@ -166,6 +166,22 @@
       <ul class="sug-list" id="inq-sug"></ul>
       <p class="muted a-empty card" id="inq-sug-empty" hidden>ما فيه مخالفات في هذا اليوم 👍</p>
     </section>
+
+    <section class="inq-sug-sec hr-only" id="rules-sec">
+      <div class="a-head inq-sug-head">
+        <div>
+          <h2>لائحة المخالفات والجزاءات</h2>
+          <p class="muted small">من لائحة تنظيم العمل المعتمدة. الجزاء حسب مرة التكرار، والنسب من أجر اليوم.</p>
+        </div>
+        <button class="btn btn-outline btn-sm" id="rule-add" type="button">+ بند</button>
+      </div>
+      <form class="card inq-settings" id="inq-settings">
+        <label class="field"><span>فترة احتساب التكرار (يوم)</span><input type="number" name="repeat_days" min="30" max="730"></label>
+        <label class="field"><span>مهلة رد الموظف (أيام عمل)</span><input type="number" name="reply_workdays" min="1" max="15"></label>
+        <button class="btn btn-secondary btn-sm">حفظ</button>
+      </form>
+      <div id="rules-list"></div>
+    </section>
   </main>
 
   <!-- ============ التقرير الشهري ============ -->

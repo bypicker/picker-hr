@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import hmac
 import secrets
 import sqlite3
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS employees (
     department       TEXT,
     pin_salt         TEXT NOT NULL,
     pin_hash         TEXT NOT NULL,
-    role             TEXT NOT NULL DEFAULT 'employee' CHECK (role IN ('employee','supervisor','manager','hr')),
+    role             TEXT NOT NULL DEFAULT 'employee' CHECK (role IN ('employee','supervisor','manager','hr_specialist','hr')),
     allow_mobile     INTEGER NOT NULL DEFAULT 1,  -- 0 = جهاز المصنع فقط
     scope            TEXT NOT NULL DEFAULT 'department',  -- للمدير والمشرف: department | all
     shift_id         INTEGER REFERENCES shifts(id),
@@ -89,6 +90,29 @@ CREATE TABLE IF NOT EXISTS leave_adjustments (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_adj_emp ON leave_adjustments(employee_id, year);
+
+-- المساءلات: التيم ليدر يفتحها ← الموظف يرد ← مدير الموارد البشرية يقرر
+CREATE TABLE IF NOT EXISTS inquiries (
+    id             INTEGER PRIMARY KEY,
+    employee_id    INTEGER NOT NULL REFERENCES employees(id),
+    work_date      TEXT NOT NULL,                 -- يوم المخالفة
+    category       TEXT NOT NULL,                 -- late | break_over | exit_overdue | absence | early_leave | behavior | other
+    details        TEXT NOT NULL,
+    facts          TEXT,                          -- JSON: أرقام البصمة وقت الإنشاء
+    status         TEXT NOT NULL DEFAULT 'awaiting_reply'
+                   CHECK (status IN ('awaiting_reply','replied','decided','cancelled')),
+    reply          TEXT,
+    replied_at     TEXT,
+    reply_due      TEXT NOT NULL,
+    decision       TEXT CHECK (decision IN ('no_action','verbal_warning','written_warning','deduction')),
+    deduction_days REAL,
+    decision_note  TEXT,
+    decided_by     INTEGER REFERENCES employees(id),
+    decided_at     TEXT,
+    created_by     INTEGER NOT NULL REFERENCES employees(id),
+    created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inquiries_emp ON inquiries(employee_id, work_date);
 
 -- الإشعارات
 CREATE TABLE IF NOT EXISTS notifications (
@@ -220,13 +244,18 @@ def connect():
         conn.close()
 
 
+# الأدوار: hr = مدير الموارد البشرية (كل شي + الموافقات)، hr_specialist = أخصائي (كل العمليات بدون موافقات)،
+# manager = مدير قسم، supervisor = تيم ليدر، employee = موظف
+HR_ROLES = ("hr", "hr_specialist")
+
+
 def _migrate_roles(conn) -> None:
-    """قواعد قديمة: قيد الدور ما فيه 'supervisor' — SQLite ما يعدّل القيود، فنعيد بناء الجدول."""
+    """قواعد قديمة: قيد الدور ناقص أدوار جديدة — SQLite ما يعدّل القيود، فنعيد بناء الجدول."""
     row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='employees'").fetchone()
-    if row is None or "supervisor" in row["sql"]:
+    if row is None or "hr_specialist" in row["sql"]:
         return
-    new_sql = row["sql"].replace("CHECK (role IN ('employee','manager','hr'))",
-                                 "CHECK (role IN ('employee','supervisor','manager','hr'))")
+    new_sql = re.sub(r"CHECK \(role IN \([^)]*\)\)",
+                     "CHECK (role IN ('employee','supervisor','manager','hr_specialist','hr'))", row["sql"])
     new_sql = new_sql.replace("CREATE TABLE employees", "CREATE TABLE employees_new", 1)
     cols = ", ".join(r["name"] for r in conn.execute("PRAGMA table_info(employees)"))
     conn.execute("PRAGMA foreign_keys = OFF")

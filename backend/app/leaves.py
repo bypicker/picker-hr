@@ -249,7 +249,8 @@ def admin_requests(status: Literal["pending", "all"] = Query(default="pending"),
         cal = LeaveCalendar(conn)
         rows = []
         for r in conn.execute(sql, args).fetchall():
-            row = _out(r, cal) | {"is_mine": r["employee_id"] == me["id"]}
+            row = _out(r, cal) | {"is_mine": r["employee_id"] == me["id"],
+                                  "can_decide": me["role"] != "hr_specialist" and r["employee_id"] != me["id"]}
             if r["status"] == "pending" and r["kind"] == "leave" and r["leave_type"] == "annual":
                 emp = conn.execute("SELECT * FROM employees WHERE id = ?", (r["employee_id"],)).fetchone()
                 b = balance(conn, emp, int(r["start_date"][:4]), cal, exclude_request_id=r["id"])
@@ -272,6 +273,8 @@ def decide(request_id: int, body: DecisionIn, me=Depends(require_admin)):
             raise HTTPException(404, "الطلب غير موجود")
         if r["employee_id"] == me["id"]:
             raise HTTPException(403, "لا يمكنك اعتماد طلبك بنفسك")
+        if me["role"] == "hr_specialist":
+            raise HTTPException(403, "الاعتماد لمدير الموارد البشرية")
         if r["status"] != "pending":
             raise HTTPException(409, "تم البت في هذا الطلب مسبقاً")
         note = (body.note or "").strip() or None
@@ -287,17 +290,27 @@ def decide(request_id: int, body: DecisionIn, me=Depends(require_admin)):
 
 @router.post("/api/admin/leaves")
 def admin_create(body: AdminRequestIn, me=Depends(require_hr)):
-    """الموارد البشرية تسجّل طلباً نيابة عن موظف — معتمد مباشرة."""
+    """الموارد البشرية تسجّل طلباً نيابة عن موظف.
+    مدير الموارد البشرية: معتمد مباشرة. الأخصائي: يروح للمدير بانتظار الاعتماد."""
+    approver = me["role"] == "hr"
     with db.connect() as conn:
         if not conn.execute("SELECT 1 FROM employees WHERE id = ?", (body.employee_id,)).fetchone():
             raise HTTPException(404, "الموظف غير موجود")
+        if body.employee_id == me["id"] and not approver:
+            raise HTTPException(403, "قدّم طلبك من صفحتك، ويعتمده المدير")
         cal = LeaveCalendar(conn)
         values = _validate(conn, body.employee_id, body, db.local_date(db.utcnow()), cal)
-        rid = _insert(conn, body.employee_id, values, body.reason, approved_by=me["id"])
+        rid = _insert(conn, body.employee_id, values, body.reason, approved_by=me["id"] if approver else None)
         row = conn.execute("SELECT * FROM leave_requests WHERE id = ?", (rid,)).fetchone()
         if _notify_requests_enabled(conn):
-            notify.notify(conn, body.employee_id, "request_approved", "سجّلت لك الموارد البشرية طلباً معتمداً",
-                          _describe(row), "/#requests", f"request_admin:{rid}")
+            if approver:
+                notify.notify(conn, body.employee_id, "request_approved", "سجّلت لك الموارد البشرية طلباً معتمداً",
+                              _describe(row), "/#requests", f"request_admin:{rid}")
+            else:
+                emp = conn.execute("SELECT name FROM employees WHERE id = ?", (body.employee_id,)).fetchone()
+                notify.notify_many(conn, notify.approvers_for(conn, body.employee_id), "request_new",
+                                   f"طلب جديد بانتظار اعتمادك: {emp['name']}",
+                                   f"{_describe(row)} — سجّله {me['name']}", "/admin#requests", f"request_new:{rid}")
         return _out(row, cal)
 
 

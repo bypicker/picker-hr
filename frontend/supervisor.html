@@ -81,6 +81,23 @@
       <p class="sup-empty" id="absent-empty" hidden>الكل سجّل حضوره 👍</p>
     </section>
 
+    <!-- المساءلات -->
+    <section id="inquiries" class="sup-sec">
+      <div class="sup-sec-head">
+        <h2>المساءلات</h2>
+        <div class="inq-tools">
+          <input type="date" id="sug-day" class="sup-search inq-date" aria-label="يوم المخالفات">
+          <button class="btn btn-outline btn-sm" id="inq-new" type="button">+ مساءلة</button>
+        </div>
+      </div>
+      <p class="muted small sup-hint">مخالفات من البصمة ما انفتح لها مساءلة — اضغط "فتح مساءلة" وراجع النص قبل الإرسال.</p>
+      <ul class="sug-list" id="sug-list"></ul>
+      <p class="sup-empty" id="sug-empty" hidden>ما فيه مخالفات في هذا اليوم 👍</p>
+      <div class="sup-sec-head sup-sub"><h2>المساءلات المفتوحة</h2></div>
+      <div class="inq-list" id="inq-open"></div>
+      <p class="sup-empty" id="inq-open-empty" hidden>ما فيه مساءلات مفتوحة.</p>
+    </section>
+
     <div class="sup-two">
       <section class="sup-sec">
         <div class="sup-sec-head"><h2>انصرفوا</h2></div>
@@ -127,6 +144,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="/static/common.js"></script>
+  <script src="/static/inquiries-ui.js"></script>
   <script src="/static/supervisor.js"></script>
 </body>
 </html>

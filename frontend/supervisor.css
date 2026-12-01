@@ -106,3 +106,8 @@
   .sup .me-name, .sb-word { display: none; }
 }
 @media (max-width: 380px) { .in-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* المساءلات */
+.inq-tools { display: flex; gap: 8px; align-items: center; }
+.inq-date { width: auto; }
+.es-actions { gap: 8px; flex-wrap: wrap; }

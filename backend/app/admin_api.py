@@ -261,7 +261,7 @@ class EmployeeIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     job_title: str | None = Field(default=None, max_length=80)
     department: str | None = Field(default=None, max_length=80)
-    role: Literal["employee", "supervisor", "manager", "hr"] = "employee"
+    role: Literal["employee", "supervisor", "manager", "hr_specialist", "hr"] = "employee"
     allow_mobile: bool = True
     scope: Literal["department", "all"] = "department"
     shift_id: int | None = None
@@ -325,8 +325,19 @@ def add_adjustment(employee_id: int, body: AdjustmentIn, me=Depends(require_hr))
     return employee_balance(employee_id, body.year)
 
 
+def _guard_roles(me, body: "EmployeeIn", current=None) -> None:
+    """الأخصائي ما يقدر يعطي صلاحية مدير الموارد البشرية لأحد (ولا لنفسه)، ولا يعدّل حساب المدير."""
+    if me["role"] == "hr":
+        return
+    if body.role == "hr":
+        raise HTTPException(403, "صلاحية مدير الموارد البشرية يعطيها المدير فقط")
+    if current is not None and current["role"] == "hr":
+        raise HTTPException(403, "حساب مدير الموارد البشرية يعدّله المدير فقط")
+
+
 @router.post("/employees")
-def create_employee(body: EmployeeIn):
+def create_employee(body: EmployeeIn, me=Depends(require_hr)):
+    _guard_roles(me, body)
     if not body.pin:
         raise HTTPException(422, "الرمز السري مطلوب (4 أرقام على الأقل)")
     with db.connect() as conn:
@@ -354,10 +365,10 @@ def create_employee(body: EmployeeIn):
 
 @router.put("/employees/{employee_id}")
 def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
-    if employee_id == me["id"] and (body.role != "hr" or not body.active):
-        raise HTTPException(400, "لا يمكنك إلغاء صلاحية الموارد البشرية أو إيقاف حسابك بنفسك")
+    if employee_id == me["id"] and (body.role != me["role"] or not body.active):
+        raise HTTPException(400, "لا يمكنك تغيير صلاحيتك أو إيقاف حسابك بنفسك")
     with db.connect() as conn:
-        _get(conn, "employees", employee_id)
+        _guard_roles(me, body, _get(conn, "employees", employee_id))
         if body.shift_id:
             _get(conn, "shifts", body.shift_id)
         values = body.model_dump(exclude={"pin"})

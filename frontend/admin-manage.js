@@ -8,7 +8,7 @@ const DEFAULT_CENTER = [24.7136, 46.6753]; // الرياض
 const hasMap = () => typeof window.L !== "undefined";
 
 const WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
-const ROLE_LABEL = { employee: "موظف", supervisor: "مشرف", manager: "مدير", hr: "موارد بشرية" };
+const ROLE_LABEL = { employee: "موظف", supervisor: "تيم ليدر", manager: "مدير قسم", hr_specialist: "أخصائي موارد بشرية", hr: "مدير موارد بشرية" };
 
 
 function formError(id, msg) {
@@ -32,7 +32,7 @@ const shiftName = (id) => {
 // ======================================================
 const EMP_FILTERS = [
   { key: "all", label: "الكل", test: (e) => e.active },
-  { key: "admins", label: "مشرفين ومدراء", test: (e) => e.active && e.role !== "employee" },
+  { key: "admins", label: "الصلاحيات", test: (e) => e.active && e.role !== "employee" },
   { key: "kiosk", label: "جهاز المصنع فقط", test: (e) => e.active && !e.allow_mobile },
   { key: "inactive", label: "موقوفين", test: (e) => !e.active },
 ];
@@ -113,6 +113,7 @@ function openEmployee(emp) {
   if (emp) loadEmpBalance(emp.id);
   f.querySelector(`[name=allow_mobile][value="${v.allow_mobile ? 1 : 0}"]`).checked = true;
   f.querySelector(`[name=role][value="${v.role}"]`).checked = true;
+  f.querySelector('[name=role][value="hr"]').disabled = me.role !== "hr";   // صلاحية المدير يعطيها المدير
   f.querySelector(`[name=scope][value="${v.scope}"]`).checked = true;
   f.active.checked = v.active;
   toggleScope();
@@ -157,14 +158,15 @@ $("eb-add").addEventListener("click", async () => {
 
 const ROLE_HINT = {
   employee: "",
-  supervisor: "المشرف يدخل لوحة المشرف فقط: يتابع الصالة والبريكات ويسجّل بالنيابة. ما يشوف الطلبات ولا التقارير.",
-  manager: "المدير يدخل لوحة التحكم: الحضور والصالة واعتماد الطلبات والتقرير الشهري.",
-  hr: "الموارد البشرية: كل شي، ومنها الموظفين والإعدادات.",
+  supervisor: "التيم ليدر يدخل لوحة المشرف: يتابع الحضور والانصراف، يسجّل البريكات بالنيابة، ويفتح المساءلات. ما يشوف الطلبات ولا التقارير.",
+  manager: "مدير القسم يدخل لوحة التحكم: حضور قسمه، واعتماد طلبات قسمه، والتقرير الشهري.",
+  hr_specialist: "الأخصائي: كل العمليات (الموظفين، الإعدادات، التقارير، التصحيحات) — بدون اعتماد الطلبات وقرارات المساءلات.",
+  hr: "مدير الموارد البشرية: كل شي، والموافقات: اعتماد الطلبات وقرارات المساءلات.",
 };
 function toggleScope() {
   const role = $("emp-form").querySelector("[name=role]:checked").value;
   $("scope-field").hidden = !["manager", "supervisor"].includes(role);
-  $("scope-legend").textContent = role === "supervisor" ? "المشرف يتابع" : "المدير يشوف حضور";
+  $("scope-legend").textContent = role === "supervisor" ? "التيم ليدر يتابع" : "المدير يشوف حضور";
   $("role-hint").textContent = ROLE_HINT[role];
   $("role-hint").hidden = !ROLE_HINT[role];
 }

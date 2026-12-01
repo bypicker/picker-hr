@@ -38,7 +38,7 @@ for (const c of document.querySelectorAll("[data-req-filter]")) {
 }
 
 function renderAdminRequests() {
-  $("req-scope").textContent = me.role === "hr" || me.scope === "all" ? "كل الشركة" : `قسم ${me.department || "—"}`;
+  $("req-scope").textContent = isHR(me) || me.scope === "all" ? "كل الشركة" : `قسم ${me.department || "—"}`;
   const box = $("admin-req-list");
   box.replaceChildren();
   const list = reqData.requests;
@@ -65,13 +65,14 @@ function renderAdminRequests() {
     const acts = el("div", "req-actions");
     if (r.status === "pending") {
       if (r.is_mine) acts.append(el("span", "muted small", "طلبك — يعتمده غيرك"));
+      else if (!r.can_decide) acts.append(el("span", "muted small", "بانتظار اعتماد مدير الموارد البشرية"));
       else {
         const b = el("button", "btn btn-secondary btn-sm", "مراجعة");
         b.addEventListener("click", () => openDecision(r));
         acts.append(b);
       }
     }
-    if (me.role === "hr" && (r.status === "approved" || r.status === "pending")) {
+    if (isHR(me) && (r.status === "approved" || r.status === "pending")) {
       const x = el("button", "btn btn-ghost btn-sm danger", "إلغاء");
       x.addEventListener("click", () => revoke(r));
       acts.append(x);

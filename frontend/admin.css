@@ -113,6 +113,7 @@
 .role-badge.role-manager { background: #E8EFF5; }
 .role-badge.role-hr { background: var(--deep-blue); color: var(--white); }
 .role-badge.role-supervisor { background: #FBE9E6; color: #8E2A20; }
+.role-badge.role-hr_specialist { background: #CFE0EC; color: var(--deep-blue); }
 
 /* ---------- الإعدادات ---------- */
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -288,3 +289,7 @@
 
 /* تنبيه إعداد السيرفر */
 .server-warning { background: #FBE9E6; color: #8E2A20; border-bottom: 2px solid var(--coral); padding: 10px 16px; text-align: center; font-weight: 600; font-size: 14px; }
+
+/* المساءلات */
+.inq-sug-sec { margin-top: 36px; }
+.inq-sug-head h2 { margin: 0; font-size: 20px; color: var(--deep-blue); }

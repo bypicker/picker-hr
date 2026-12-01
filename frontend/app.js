@@ -53,7 +53,7 @@ function render() {
   $("emp-name").textContent = e.name;
   $("emp-code").textContent = `EMPLOYEE · ${e.code}`;
   $("emp-title").textContent = e.job_title || "";
-  $("admin-link").hidden = !["manager", "hr"].includes(e.role);
+  $("admin-link").hidden = !["manager", "hr", "hr_specialist"].includes(e.role);
   $("sup-link").hidden = e.role !== "supervisor";
   $("required-label").textContent = data.required_seconds ? `من ${hm(data.required_seconds)} ساعات` : "لا يوجد دوام مطلوب اليوم";
   $("first-in").textContent = data.first_check_in ? fmtTime(new Date(data.first_check_in)) : "—";
@@ -220,6 +220,56 @@ async function refresh() {
   if (!token) return;
   try { accept(await api("/api/attendance/today")); } catch (err) { if (token) toast(err.message, true); }
   loadRequests();
+  loadMyInquiries();
+}
+
+// ---------- المساءلات ----------
+function mk(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+async function loadMyInquiries() {
+  if (!token) return;
+  try {
+    const r = await api("/api/my/inquiries");
+    const box = $("my-inq");
+    box.replaceChildren();
+    $("inquiries-card").hidden = r.inquiries.length === 0;
+    for (const q of r.inquiries) {
+      const item = mk("div", "inq-mine-item" + (q.status === "awaiting_reply" ? " is-wait" : ""));
+      const top = mk("div", "inq-top");
+      top.append(mk("span", "inq-cat", q.category_label), mk("span", "inq-status " +
+        ({ awaiting_reply: "s-wait", replied: "s-reply", decided: "s-done" }[q.status] || ""),
+        q.status === "awaiting_reply" ? "مطلوب ردك" : q.status === "replied" ? "تم الرد — بانتظار القرار" : q.status_label));
+      item.append(top, mk("p", "inq-meta", `${fmtShortDate(q.work_date)} · من ${q.created_by_name}`), mk("p", "inq-text", q.details));
+      if (q.reply) item.append(mk("p", "inq-text inq-reply", `ردك: ${q.reply}`));
+      if (q.status === "decided") {
+        item.append(mk("p", "inq-text", `القرار: ${q.decision_label}` + (q.deduction_days ? ` ${q.deduction_days} يوم` : "") +
+          (q.decision_note ? ` — ${q.decision_note}` : "")));
+      }
+      if (q.status === "awaiting_reply") {
+        const f = mk("form", "inq-reply-form");
+        const ta = mk("textarea");
+        ta.rows = 3; ta.maxLength = 2000; ta.required = true; ta.placeholder = "اكتب ردك أو عذرك";
+        const due = mk("p", "inq-meta", `آخر موعد للرد: ${fmtShortDate(q.reply_due.slice(0, 10))} ${fmtTime(new Date(q.reply_due))}`);
+        const go = mk("button", "btn btn-primary btn-block", "إرسال الرد");
+        f.append(ta, due, go);
+        f.addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          if (ta.value.trim().length < 2) return toast("اكتب ردك", true);
+          go.disabled = true;
+          try {
+            await api(`/api/my/inquiries/${q.id}/reply`, { method: "POST", body: JSON.stringify({ reply: ta.value.trim() }) });
+            toast("وصل ردك"); loadMyInquiries();
+          } catch (err) { toast(err.message, true); go.disabled = false; }
+        });
+        item.append(f);
+      }
+      box.append(item);
+    }
+  } catch {}
 }
 
 // ---------- طلباتي ----------
@@ -396,6 +446,9 @@ function showPunch() {
       isActive: () => !!token,
       onOpenLink(link) {
         if (link === "/#requests") { $("requests-card").scrollIntoView({ behavior: "smooth" }); loadRequests(); return true; }
+        if (link === "/#inquiries") {
+          loadMyInquiries().then(() => $("inquiries-card").scrollIntoView({ behavior: "smooth" })); return true;
+        }
         if (link === "/") { window.scrollTo({ top: 0, behavior: "smooth" }); refresh(); return true; }
         return false;
       },
@@ -442,6 +495,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 
 if (token) {
   showPunch();
-  refresh().then(() => { if (location.hash === "#requests") $("requests-card").scrollIntoView(); });
+  refresh().then(() => {
+    if (location.hash === "#requests") $("requests-card").scrollIntoView();
+    if (location.hash === "#inquiries") loadMyInquiries().then(() => $("inquiries-card").scrollIntoView());
+  });
 } else { showLogin(); }
 tick();

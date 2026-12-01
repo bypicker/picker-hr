@@ -16,7 +16,7 @@ def shift_start_at(work_date: date, start_time: str | None = None) -> datetime:
 
 def visible_department(viewer) -> str | None:
     """None = يشوف الكل. غير ذلك = قسم المدير فقط."""
-    if viewer is None or viewer["role"] == "hr" or viewer["scope"] == "all":
+    if viewer is None or viewer["role"] in db.HR_ROLES or viewer["scope"] == "all":
         return None
     return viewer["department"] or ""
 

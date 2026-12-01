@@ -130,7 +130,8 @@ def run_checks(now: datetime | None = None) -> dict:
     """تُشغّل كل دقيقة. آمنة للتكرار بفضل dedupe_key."""
     now = now or db.utcnow()
     today = db.local_date(now)
-    stats = {"absent": 0, "absent_digest": 0, "break_over": 0, "forgot_checkout": 0, "exit_overdue": 0}
+    stats = {"absent": 0, "absent_digest": 0, "break_over": 0, "forgot_checkout": 0, "exit_overdue": 0,
+             "inquiry_no_reply": 0}
     with db.connect() as conn:
         rules = db.get_rules(conn)
         n = rules["notify"]
@@ -214,6 +215,10 @@ def run_checks(now: datetime | None = None) -> dict:
                       shown if len(names) > 1 else "تقدر تتابع من لوحة الحضور", "/admin",
                       f"absent_digest:{mgr}:{today}:{shift_id}"):
                 stats["absent_digest"] += 1
+
+        # مساءلات انتهت مهلة الرد عليها
+        from .inquiries import check_overdue_replies
+        stats["inquiry_no_reply"] = check_overdue_replies(conn, now)
     return stats
 
 

@@ -43,14 +43,18 @@ function enter(employee) {
   renderSoundBtn();
   if (!bell) {
     // روابط إشعارات اللوحة (مثل /admin#hall) تفتح هنا
-    bell = initBell($("bell-slot"), api, { isActive: () => !!token, onOpenLink: () => { load(); return true; } });
+    bell = initBell($("bell-slot"), api, { isActive: () => !!token, onOpenLink: (link) => {
+      load();
+      if (/inquir/.test(link)) loadInquiries().then(() => $("inquiries").scrollIntoView({ behavior: "smooth" }));
+      return true;
+    } });
   }
   load();
   clearInterval(refreshTimer);
   refreshTimer = setInterval(() => { if (token && !document.hidden) load(); }, REFRESH_MS);
 }
 
-const STAFF = ["supervisor", "manager", "hr"];
+const STAFF = ["supervisor", "manager", "hr", "hr_specialist"];
 $("login-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   $("login-error").hidden = true;
@@ -77,6 +81,7 @@ async function load() {
     clockOffset = new Date(b.server_time).getTime() - Date.now();
     render();
     alertNewOverdue();
+    loadInquiries();
   } catch (err) {
     if (err.status === 403) { toast(err.message, true); token = null; store.clear(); return showLogin(); }
     if (err.status !== 401) toast(err.message, true);
@@ -256,7 +261,12 @@ function openSheet(x) {
     if (!(await confirmDialog("تسجيل انصراف", `تسجيل انصراف ${x.name} الحين؟ عمل اليوم ${durationText(x.worked_seconds)}.`, "انصراف"))) return;
     punch(x, "check_out", null, null);
   });
-  acts.append(out);
+  const inq = el("button", "btn btn-ghost", "مساءلة");
+  inq.addEventListener("click", () => {
+    $("emp-sheet").close();
+    createInquiry({ employee_id: x.id, name: x.name, category: "behavior" }, { onCreated: loadInquiries });
+  });
+  acts.append(out, inq);
   $("emp-sheet").showModal();
 }
 $("emp-sheet").querySelector("[data-close]").addEventListener("click", () => $("emp-sheet").close());
@@ -330,3 +340,41 @@ $("sound-btn").addEventListener("click", () => {
     enter(r.employee);
   } catch (err) { if (!token) showLogin(); else toast(err.message, true); }
 })();
+
+
+// ---------- المساءلات ----------
+let inqDecisions = {};
+const localToday = () => new Date(serverNow()).toLocaleDateString("en-CA", { timeZone: TZ });
+
+async function loadInquiries() {
+  const day = $("sug-day");
+  if (!day.value) day.value = localToday();
+  day.max = localToday();
+  try {
+    const [sug, open] = await Promise.all([
+      api(`/api/inquiries/suggestions?day=${day.value}`),
+      api("/api/inquiries?status=open"),
+    ]);
+    inqDecisions = open.decisions;
+    const ul = $("sug-list");
+    ul.replaceChildren();
+    $("sug-empty").hidden = sug.suggestions.length > 0;
+    for (const s of sug.suggestions) {
+      ul.append(suggestionRow(s, (x) => createInquiry({ ...x, work_date: day.value }, { onCreated: loadInquiries })));
+    }
+    const box = $("inq-open");
+    box.replaceChildren();
+    $("inq-open-empty").hidden = open.inquiries.length > 0;
+    for (const q of open.inquiries) {
+      box.append(inquiryCard(q, (x) => openInquiry(x, { decisions: inqDecisions, onChanged: loadInquiries })));
+    }
+  } catch (err) { if (err.status !== 401 && err.status !== 403) toast(err.message, true); }
+}
+$("sug-day").addEventListener("change", loadInquiries);
+$("inq-new").addEventListener("click", () => {
+  if (!board) return;
+  const seen = new Map();
+  for (const x of [...board.inside, ...board.outside, ...board.not_in, ...board.left, ...board.on_leave]) seen.set(x.id, x);
+  const emps = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  createInquiry({}, { employees: emps, onCreated: loadInquiries });
+});

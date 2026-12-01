@@ -29,20 +29,27 @@ def current_device(x_device_token: str = Header(default="")):
 
 def require_admin(emp=Depends(current_session)):
     """المدراء والموارد البشرية — لوحة الحضور."""
-    if emp["role"] not in ("manager", "hr") or emp["session_device_id"] is not None:
+    if emp["role"] not in ("manager", *db.HR_ROLES) or emp["session_device_id"] is not None:
         raise HTTPException(403, "هذه الصفحة للمدراء والموارد البشرية فقط")
     return emp
 
 
 def require_staff(emp=Depends(current_session)):
     """المشرف والمدراء والموارد البشرية — لوحة المشرف والصالة والتسجيل بالنيابة."""
-    if emp["role"] not in ("supervisor", "manager", "hr") or emp["session_device_id"] is not None:
+    if emp["role"] not in ("supervisor", "manager", *db.HR_ROLES) or emp["session_device_id"] is not None:
         raise HTTPException(403, "هذه الصفحة للمشرفين والمدراء فقط")
     return emp
 
 
 def require_hr(emp=Depends(require_admin)):
-    """الموارد البشرية فقط — الموظفين والإعدادات."""
-    if emp["role"] != "hr":
+    """الموارد البشرية (المدير والأخصائي) — الموظفين والإعدادات والعمليات."""
+    if emp["role"] not in db.HR_ROLES:
         raise HTTPException(403, "هذا القسم للموارد البشرية فقط")
+    return emp
+
+
+def require_hr_manager(emp=Depends(require_hr)):
+    """مدير الموارد البشرية فقط — الموافقات والقرارات."""
+    if emp["role"] != "hr":
+        raise HTTPException(403, "الاعتماد لمدير الموارد البشرية")
     return emp

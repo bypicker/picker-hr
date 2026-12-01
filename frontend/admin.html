@@ -35,6 +35,7 @@
         <button class="tab is-active" data-tab="attendance">الحضور</button>
         <button class="tab" data-tab="hall">الصالة الآن <span class="tab-badge" id="hall-badge" hidden></span></button>
         <button class="tab" data-tab="requests">الطلبات <span class="tab-badge" id="pending-badge" hidden></span></button>
+        <button class="tab" data-tab="inquiries">المساءلات <span class="tab-badge" id="inq-badge" hidden></span></button>
         <button class="tab" data-tab="monthly">التقرير الشهري</button>
         <button class="tab hr-only" data-tab="employees">الموظفين</button>
         <button class="tab hr-only" data-tab="settings">الإعدادات</button>
@@ -133,6 +134,38 @@
     </div>
     <div class="req-grid" id="admin-req-list"></div>
     <p class="muted a-empty card" id="admin-req-empty" hidden>ما فيه طلبات بانتظار الاعتماد 👌</p>
+  </main>
+
+  <!-- ============ المساءلات ============ -->
+  <main id="inquiries-view" class="container view" hidden>
+    <div class="a-head">
+      <div>
+        <p class="eyebrow">DISCIPLINARY INQUIRIES</p>
+        <h1>المساءلات</h1>
+        <p class="muted small" id="inq-note"></p>
+      </div>
+      <button class="btn btn-primary" id="inq-new">+ مساءلة جديدة</button>
+    </div>
+    <div class="chips req-chips" id="inq-chips">
+      <button class="chip is-active" data-inq-filter="replied">بانتظار القرار <span id="inq-c-replied"></span></button>
+      <button class="chip" data-inq-filter="awaiting_reply">بانتظار رد الموظف <span id="inq-c-awaiting_reply"></span></button>
+      <button class="chip" data-inq-filter="decided">تم القرار</button>
+      <button class="chip" data-inq-filter="all">الكل</button>
+    </div>
+    <div class="inq-list" id="inq-list"></div>
+    <p class="muted a-empty card" id="inq-empty" hidden>ما فيه مساءلات هنا 👌</p>
+
+    <section class="inq-sug-sec">
+      <div class="a-head inq-sug-head">
+        <div>
+          <h2>مخالفات من البصمة بدون مساءلة</h2>
+          <p class="muted small">التأخير، تجاوز البريك، التأخر بالرجوع، الغياب، والانصراف قبل إكمال الساعات.</p>
+        </div>
+        <input type="date" id="inq-day" class="a-date">
+      </div>
+      <ul class="sug-list" id="inq-sug"></ul>
+      <p class="muted a-empty card" id="inq-sug-empty" hidden>ما فيه مخالفات في هذا اليوم 👍</p>
+    </section>
   </main>
 
   <!-- ============ التقرير الشهري ============ -->
@@ -350,9 +383,10 @@
         <legend>الدور</legend>
         <div class="seg">
           <label><input type="radio" name="role" value="employee"><span>موظف</span></label>
-          <label><input type="radio" name="role" value="supervisor"><span>مشرف</span></label>
-          <label><input type="radio" name="role" value="manager"><span>مدير</span></label>
-          <label><input type="radio" name="role" value="hr"><span>موارد بشرية</span></label>
+          <label><input type="radio" name="role" value="supervisor"><span>تيم ليدر</span></label>
+          <label><input type="radio" name="role" value="manager"><span>مدير قسم</span></label>
+          <label><input type="radio" name="role" value="hr_specialist"><span>أخصائي موارد</span></label>
+          <label><input type="radio" name="role" value="hr"><span>مدير موارد</span></label>
         </div>
       </fieldset>
       <p class="muted small" id="role-hint"></p>
@@ -580,5 +614,7 @@
   <script src="/static/admin-manage.js"></script>
   <script src="/static/admin-requests.js"></script>
   <script src="/static/admin-hall.js"></script>
+  <script src="/static/inquiries-ui.js"></script>
+  <script src="/static/admin-inquiries.js"></script>
 </body>
 </html>

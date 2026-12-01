@@ -9,6 +9,9 @@ let filter = "all";
 let day = null;          // YYYY-MM-DD أو null = اليوم
 let currentTab = "attendance";
 const views = {};        // تحميل كل تبويب (admin-manage.js يضيف الموظفين والإعدادات)
+// hr = مدير الموارد البشرية (له الموافقات)، hr_specialist = أخصائي (كل العمليات بدون موافقات)
+const ADMIN_ROLES = ["manager", "hr", "hr_specialist"];
+const isHR = (e) => e && (e.role === "hr" || e.role === "hr_specialist");
 
 const api = makeApi(() => (token ? { Authorization: `Bearer ${token}` } : {}), () => {
   token = null; store.clear(); showLogin();
@@ -35,11 +38,12 @@ function enter(employee) {
   me = employee;
   $("me-name").textContent = me.name;
   $("login-view").hidden = true; $("logout").hidden = false; $("tabs").hidden = false;
-  for (const t of document.querySelectorAll(".hr-only")) t.hidden = me.role !== "hr";
+  for (const t of document.querySelectorAll(".hr-only")) t.hidden = !isHR(me);
   const fromHash = location.hash.slice(1);
   const hrOnly = ["employees", "settings"];
-  showTab(views[fromHash] && (!hrOnly.includes(fromHash) || me.role === "hr") ? fromHash : "attendance");
+  showTab(views[fromHash] && (!hrOnly.includes(fromHash) || isHR(me)) ? fromHash : "attendance");
   if (window.refreshPendingBadge) refreshPendingBadge();
+  if (window.refreshInqBadge) refreshInqBadge();
   if (window.refreshHallBadge) refreshHallBadge();
   if (!bell) {
     bell = initBell($("bell-slot"), api, {
@@ -71,7 +75,7 @@ $("login-form").addEventListener("submit", async (ev) => {
   try {
     const res = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ code: $("code").value.trim(), pin: $("pin").value }) });
     if (res.employee.role === "supervisor") { store.set(res.token); location.href = "/supervisor"; return; }
-    if (!["manager", "hr"].includes(res.employee.role)) throw new Error("لوحة التحكم للمدراء والموارد البشرية فقط");
+    if (!ADMIN_ROLES.includes(res.employee.role)) throw new Error("لوحة التحكم للمدراء والموارد البشرية فقط");
     token = res.token; store.set(token);
     $("login-form").reset();
     enter(res.employee);
@@ -253,7 +257,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   try {
     const r = await api("/api/attendance/today");
     if (r.employee.role === "supervisor") { location.href = "/supervisor"; return; }
-    if (!["manager", "hr"].includes(r.employee.role)) { token = null; store.clear(); return showLogin(); }
+    if (!ADMIN_ROLES.includes(r.employee.role)) { token = null; store.clear(); return showLogin(); }
     enter(r.employee);
   } catch (err) { if (!token) showLogin(); else toast(err.message, true); }
 });

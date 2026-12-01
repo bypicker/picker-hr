@@ -15,6 +15,9 @@ EPHEMERAL_DISK = bool(os.getenv("RAILWAY_ENVIRONMENT")) and not _VOLUME and not 
 BOOTSTRAP_CODE = os.getenv("PICKER_ADMIN_CODE", "").strip()
 BOOTSTRAP_PIN = os.getenv("PICKER_ADMIN_PIN", "").strip()
 BOOTSTRAP_NAME = os.getenv("PICKER_ADMIN_NAME", "الموارد البشرية").strip()
+# طوارئ: PICKER_ADMIN_RESET=1 ← يضبط حساب PICKER_ADMIN_CODE على PICKER_ADMIN_PIN (حتى لو موجود) مع كل تشغيل.
+# يُحذف المتغير بعد الدخول.
+BOOTSTRAP_RESET = os.getenv("PICKER_ADMIN_RESET", "").strip().lower() in ("1", "true", "yes", "نعم")
 
 # المنطقة الزمنية للشركة (تحدد "يوم العمل")
 TIMEZONE = ZoneInfo(os.getenv("PICKER_TZ", "Asia/Riyadh"))

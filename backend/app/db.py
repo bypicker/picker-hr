@@ -335,7 +335,7 @@ def _bootstrap_admin(conn) -> None:
     code, pin = ascii_digits(config.BOOTSTRAP_CODE), ascii_digits(config.BOOTSTRAP_PIN)
     if not (code or pin):
         return
-    if conn.execute("SELECT 1 FROM employees").fetchone():
+    if conn.execute("SELECT 1 FROM employees").fetchone() and not config.BOOTSTRAP_RESET:
         return
     if not code or not pin:
         BOOTSTRAP_ERROR = "ناقص PICKER_ADMIN_CODE أو PICKER_ADMIN_PIN في إعدادات السيرفر"
@@ -347,8 +347,15 @@ def _bootstrap_admin(conn) -> None:
     if not code.isascii() or not code.isdigit():
         BOOTSTRAP_ERROR = "PICKER_ADMIN_CODE لازم يكون أرقام فقط — عدّله في إعدادات السيرفر"
         return
-    create_employee(conn, code, (config.BOOTSTRAP_NAME or "").strip() or "الموارد البشرية", pin,
-                    role="hr", scope="all", department="الموارد البشرية")
+    name = (config.BOOTSTRAP_NAME or "").strip() or "الموارد البشرية"
+    existing = conn.execute("SELECT id FROM employees WHERE code = ?", (code,)).fetchone()
+    if existing:   # إعادة ضبط: الرمز من المتغير، وصلاحية مدير الموارد، وفعّال
+        set_pin(conn, existing["id"], pin)
+        conn.execute("UPDATE employees SET role = 'hr', scope = 'all', active = 1 WHERE id = ?", (existing["id"],))
+    else:
+        create_employee(conn, code, name, pin, role="hr", scope="all", department="الموارد البشرية")
+    if config.BOOTSTRAP_RESET:
+        BOOTSTRAP_ERROR = "تم ضبط حساب المدير من PICKER_ADMIN_RESET — احذف هذا المتغير بعد ما تدخل"
 
 
 def init_db() -> None:

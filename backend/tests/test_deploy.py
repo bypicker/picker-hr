@@ -91,6 +91,25 @@ def test_bootstrap_admin_only_on_empty_db(tmp_path, monkeypatch):
         assert db.verify_employee(c, "٠٠٠١", "٤٨٢٦١٥") is not None
 
 
+def test_admin_reset(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "r.sqlite3")
+    monkeypatch.setattr(config, "BOOTSTRAP_CODE", "0003")
+    monkeypatch.setattr(config, "BOOTSTRAP_PIN", "111222")
+    db.init_db()
+    monkeypatch.setattr(config, "BOOTSTRAP_PIN", "482615")    # غيّر المتغير بعد الإنشاء: ما يأثر
+    db.init_db()
+    with db.connect() as c:
+        assert db.verify_employee(c, "0003", "482615") is None
+        c.execute("UPDATE employees SET role = 'employee', active = 0")
+    monkeypatch.setattr(config, "BOOTSTRAP_RESET", True)       # طوارئ
+    db.init_db()
+    assert "احذف" in db.BOOTSTRAP_ERROR
+    with db.connect() as c:
+        e = db.verify_employee(c, "0003", "482615")
+        assert e is not None and e["role"] == "hr"
+        assert c.execute("SELECT COUNT(*) FROM employees").fetchone()[0] == 1
+
+
 def test_board_after_midnight(tc, monkeypatch):
     """دخل 9 الليل، والحين 12:30 بعد منتصف الليل: هو داخل الصالة، مو "ما سجّل حضور"."""
     riyadh = timezone(timedelta(hours=3))

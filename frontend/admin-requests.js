@@ -43,7 +43,7 @@ function renderAdminRequests() {
   box.replaceChildren();
   const list = reqData.requests;
   $("admin-req-empty").hidden = list.length > 0;
-  $("admin-req-empty").textContent = reqFilter === "pending" ? "ما فيه طلبات بانتظار الاعتماد 👌" : "ما فيه طلبات.";
+  $("admin-req-empty").textContent = reqFilter === "pending" ? "لا توجد طلبات بانتظار الاعتماد 👌" : "لا توجد طلبات.";
   for (const r of list) {
     const card = el("article", "card req-card" + (r.status === "pending" ? " is-pending" : ""));
     const top = el("div", "req-top");
@@ -64,7 +64,7 @@ function renderAdminRequests() {
     }
     const acts = el("div", "req-actions");
     if (r.status === "pending") {
-      if (r.is_mine) acts.append(el("span", "muted small", "طلبك — يعتمده غيرك"));
+      if (r.is_mine) acts.append(el("span", "muted small", "طلبك — يعتمده شخص آخر"));
       else if (!r.can_decide) acts.append(el("span", "muted small", "بانتظار اعتماد مدير الموارد البشرية"));
       else {
         const b = el("button", "btn btn-secondary btn-sm", "مراجعة");
@@ -174,7 +174,7 @@ function renderMonthly() {
   $("m-title").textContent = `التقرير الشهري — ${MONTHS[r.month - 1]} ${r.year}`;
   const scope = r.scope === "all" ? "كل الشركة" : `قسم ${r.scope}`;
   $("m-meta").textContent = r.through
-    ? `${scope} · من ${fmtShortDate(r.start)} إلى ${fmtShortDate(r.through)}${r.is_current ? " (الشهر جاري — اليوم الحالي لا يُحسب غياب أو نقص)" : ""}`
+    ? `${scope} · من ${fmtShortDate(r.start)} إلى ${fmtShortDate(r.through)}${r.is_current ? " (الشهر جارٍ — لا يُحتسب اليوم الحالي غياباً أو نقصاً)" : ""}`
     : `${scope} · الشهر لم يبدأ بعد`;
   $("m-next").disabled = r.is_current || !r.through;
 
@@ -185,7 +185,7 @@ function renderMonthly() {
     ["مرات التأخير", t.late_count, "var(--coral)", true],
     ["ساعات النقص", hoursText(t.short_seconds), "var(--coral)", true],
     ["ساعات الإضافي", hoursText(t.overtime_seconds), "var(--deep-blue)"],
-    ["تجاوز البريك", t.break_over_count, "var(--salmon)", true],
+    ["تجاوز الاستراحة", t.break_over_count, "var(--salmon)", true],
   ];
   const box = $("m-kpis");
   box.replaceChildren();
@@ -216,7 +216,7 @@ function renderMonthlyRows() {
     cell(tr, "ساعات العمل", `${hoursText(e.worked_seconds)} / ${hoursText(e.required_seconds)} س`, "num");
     cell(tr, "النقص", e.short_seconds ? el("span", "alert-text", `${durationText(e.short_seconds)}`) : "—", e.short_seconds ? "" : "dim");
     cell(tr, "الإضافي", e.overtime_seconds ? durationText(e.overtime_seconds) : "—", e.overtime_seconds ? "" : "dim");
-    cell(tr, "تجاوز البريك", e.break_over_count ? el("span", "alert-text", `${e.break_over_count} مرة`) : "—", e.break_over_count ? "" : "dim");
+    cell(tr, "تجاوز الاستراحة", e.break_over_count ? el("span", "alert-text", `${e.break_over_count} مرة`) : "—", e.break_over_count ? "" : "dim");
     const b = el("button", "btn btn-ghost btn-sm", "الأيام");
     b.addEventListener("click", () => openMonthDays(e));
     cell(tr, "", b, "row-action");
@@ -226,7 +226,7 @@ function renderMonthlyRows() {
 
 const DAY_STATUS = {
   absent: "غائب", off_day: "عطلة", holiday: "عطلة رسمية", on_leave: "إجازة",
-  working: "على رأس العمل", on_break: "في البريك", left_complete: "مكتمل", left_short: "ناقص",
+  working: "على رأس العمل", on_break: "في الاستراحة", left_complete: "مكتمل", left_short: "ناقص",
 };
 const DAY_BADGE = { left_complete: "left_complete", left_short: "left_short", absent: "absent", working: "working", on_break: "on_break", on_leave: "on_leave", holiday: "off_day", off_day: "off_day" };
 
@@ -246,7 +246,7 @@ async function openMonthDays(e) {
       cell(tr, "الحضور", d.first_check_in ? fmtTime(new Date(d.first_check_in)) : "—", "num" + (d.first_check_in ? "" : " dim"));
       cell(tr, "الانصراف", d.last_check_out ? fmtTime(new Date(d.last_check_out)) : "—", "num" + (d.last_check_out ? "" : " dim"));
       cell(tr, "العمل", d.first_check_in ? `${hm(d.worked_seconds)} / ${hm(d.required_seconds)}` : "—", "num" + (d.first_check_in ? "" : " dim"));
-      cell(tr, "البريك", d.break_seconds ? (d.break_over_seconds ? el("span", "alert-text", hm(d.break_seconds)) : hm(d.break_seconds)) : "—", "num" + (d.break_seconds ? "" : " dim"));
+      cell(tr, "الاستراحة", d.break_seconds ? (d.break_over_seconds ? el("span", "alert-text", hm(d.break_seconds)) : hm(d.break_seconds)) : "—", "num" + (d.break_seconds ? "" : " dim"));
       cell(tr, "التأخير", d.late_seconds ? el("span", "alert-text", `+${durationText(d.late_seconds)}`) : "—", d.late_seconds ? "" : "dim");
       const notes = [];
       if (d.holiday) notes.push(d.holiday);

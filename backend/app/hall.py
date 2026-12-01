@@ -103,7 +103,7 @@ def manual_punch(body: ManualPunchIn, background: BackgroundTasks, me=Depends(re
     with db.connect() as conn:
         emp = _in_scope(conn, me, body.employee_id)
         if emp["id"] == me["id"]:
-            raise HTTPException(403, "سجّل حركاتك من صفحة البصمة، مو بالنيابة")
+            raise HTTPException(403, "سجّل حركاتك الخاصة من صفحة البصمة، وليس بالنيابة")
         reason_id = check_reason(conn, body.reason_id) if body.action == "break_start" else None
         try:
             event = db.record_punch(conn, emp["id"], body.action, db.utcnow(), "supervisor",

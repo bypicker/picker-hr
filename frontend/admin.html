@@ -25,7 +25,7 @@
       <div class="topbar-user">
         <div id="bell-slot"></div>
         <span id="me-name"></span>
-        <a href="/supervisor" class="topbar-link">لوحة المشرف</a>
+        <a href="/supervisor" class="topbar-link">لوحة قائد الفريق</a>
         <a href="/" class="topbar-link">صفحة البصمة</a>
         <button id="logout" class="topbar-link" hidden>خروج</button>
       </div>
@@ -37,7 +37,7 @@
         <button class="tab" data-tab="requests">الطلبات <span class="tab-badge" id="pending-badge" hidden></span></button>
         <button class="tab" data-tab="inquiries">المساءلات <span class="tab-badge" id="inq-badge" hidden></span></button>
         <button class="tab" data-tab="monthly">التقرير الشهري</button>
-        <button class="tab hr-only" data-tab="employees">الموظفين</button>
+        <button class="tab hr-only" data-tab="employees">الموظفون</button>
         <button class="tab hr-only" data-tab="settings">الإعدادات</button>
       </div>
     </nav>
@@ -85,12 +85,12 @@
           <thead>
             <tr>
               <th>الموظف</th><th>الحالة</th><th>الحضور</th><th>التأخير</th>
-              <th class="w-hours">ساعات العمل</th><th>البريك</th><th>الانصراف</th><th>البصمة</th>
+              <th class="w-hours">ساعات العمل</th><th>الاستراحة</th><th>الانصراف</th><th>البصمة</th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
         </table>
-        <p id="empty" class="muted a-empty" hidden>لا يوجد موظفين في هذا التصنيف.</p>
+        <p id="empty" class="muted a-empty" hidden>لا يوجد موظفون في هذا التصنيف.</p>
       </div>
     </div>
   </main>
@@ -107,14 +107,14 @@
     </div>
     <div class="hall-sum" id="hall-sum"></div>
     <section class="hall-block">
-      <h2>برّا الصالة</h2>
+      <h2>خارج الصالة</h2>
       <div class="hall-grid" id="hall-out"></div>
       <p class="muted card a-empty" id="hall-out-empty" hidden>كل الموظفين داخل الصالة 👌</p>
     </section>
     <section class="hall-block">
       <h2>داخل الصالة</h2>
       <div class="hall-in" id="hall-in"></div>
-      <p class="muted a-empty" id="hall-in-empty" hidden>ما فيه أحد مسجّل حضور الحين.</p>
+      <p class="muted a-empty" id="hall-in-empty" hidden>لا يوجد أحد مسجّل الحضور حالياً.</p>
     </section>
   </main>
 
@@ -133,7 +133,7 @@
       <button class="chip" data-req-filter="all">السجل</button>
     </div>
     <div class="req-grid" id="admin-req-list"></div>
-    <p class="muted a-empty card" id="admin-req-empty" hidden>ما فيه طلبات بانتظار الاعتماد 👌</p>
+    <p class="muted a-empty card" id="admin-req-empty" hidden>لا توجد طلبات بانتظار الاعتماد 👌</p>
   </main>
 
   <!-- ============ المساءلات ============ -->
@@ -153,18 +153,18 @@
       <button class="chip" data-inq-filter="all">الكل</button>
     </div>
     <div class="inq-list" id="inq-list"></div>
-    <p class="muted a-empty card" id="inq-empty" hidden>ما فيه مساءلات هنا 👌</p>
+    <p class="muted a-empty card" id="inq-empty" hidden>لا توجد مساءلات هنا 👌</p>
 
     <section class="inq-sug-sec">
       <div class="a-head inq-sug-head">
         <div>
           <h2>مخالفات من البصمة بدون مساءلة</h2>
-          <p class="muted small">التأخير، تجاوز البريك، التأخر بالرجوع، الغياب، والانصراف قبل إكمال الساعات.</p>
+          <p class="muted small">التأخير، وتجاوز الاستراحة، والتأخر في العودة، والغياب، والانصراف قبل إكمال الساعات.</p>
         </div>
         <input type="date" id="inq-day" class="a-date">
       </div>
       <ul class="sug-list" id="inq-sug"></ul>
-      <p class="muted a-empty card" id="inq-sug-empty" hidden>ما فيه مخالفات في هذا اليوم 👍</p>
+      <p class="muted a-empty card" id="inq-sug-empty" hidden>لا توجد مخالفات في هذا اليوم 👍</p>
     </section>
 
     <section class="inq-sug-sec hr-only" id="rules-sec">
@@ -210,12 +210,12 @@
           <thead>
             <tr>
               <th>الموظف</th><th>الحضور</th><th>الغياب</th><th>الإجازات</th><th>التأخير</th>
-              <th>ساعات العمل</th><th>النقص</th><th>الإضافي</th><th>تجاوز البريك</th><th></th>
+              <th>ساعات العمل</th><th>النقص</th><th>الإضافي</th><th>تجاوز الاستراحة</th><th></th>
             </tr>
           </thead>
           <tbody id="m-rows"></tbody>
         </table>
-        <p id="m-empty" class="muted a-empty" hidden>لا يوجد بيانات.</p>
+        <p id="m-empty" class="muted a-empty" hidden>لا توجد بيانات.</p>
       </div>
     </div>
   </main>
@@ -225,7 +225,7 @@
     <div class="a-head">
       <div>
         <p class="eyebrow">EMPLOYEES</p>
-        <h1>الموظفين</h1>
+        <h1>الموظفون</h1>
         <p class="muted small" id="emp-count"></p>
       </div>
       <div class="emp-head-btns">
@@ -245,7 +245,7 @@
           </thead>
           <tbody id="emp-rows"></tbody>
         </table>
-        <p id="emp-empty" class="muted a-empty" hidden>لا يوجد نتائج.</p>
+        <p id="emp-empty" class="muted a-empty" hidden>لا توجد نتائج.</p>
       </div>
     </div>
   </main>
@@ -256,7 +256,7 @@
       <div>
         <p class="eyebrow">SETTINGS</p>
         <h1>الإعدادات</h1>
-        <p class="muted small">التغييرات تطبق مباشرة على كل الموظفين.</p>
+        <p class="muted small">تُطبَّق التغييرات مباشرة على جميع الموظفين.</p>
       </div>
     </div>
 
@@ -264,13 +264,13 @@
       <!-- الربط مع أودو -->
       <section class="card s-card s-wide" id="odoo-card">
         <div class="s-head"><h2>الربط مع أودو</h2><span id="odoo-badge" class="badge absent">غير مربوط</span></div>
-        <p class="muted small">أودو هو المخزن الرئيسي: الموظفين والعطل تنزل منه كل 5 دقائق، والحضور (فترات العمل بدون البريك) يطلع له فوراً بعد كل بصمة.
-          الإضافة والتعديل تصير من هنا وتنحفظ في أودو. يُفضّل مستخدم أودو خاص بالربط وله صلاحية الموظفين والحضور، ومفتاح API منه
+        <p class="muted small">أودو هو المصدر الرئيسي للبيانات: تُجلب منه بيانات الموظفين والعطل كل 5 دقائق، ويُرسل إليه الحضور (فترات العمل دون الاستراحة) فور كل بصمة.
+          تتم الإضافة والتعديل من هنا وتُحفظ في أودو. يُفضَّل استخدام مستخدم أودو مخصص للربط لديه صلاحية الموظفين والحضور، ومفتاح API خاص به
           (أودو ← تفضيلاتي ← الأمان ← مفاتيح API).</p>
         <form id="odoo-form" class="odoo-grid">
           <label class="field"><span>رابط أودو</span><input name="url" dir="ltr" placeholder="https://yourcompany.odoo.com"></label>
           <label class="field"><span>قاعدة البيانات</span><input name="db" dir="ltr" placeholder="من صفحة الإعدادات في أودو.sh"></label>
-          <label class="field"><span>المستخدم (الإيميل)</span><input name="user" dir="ltr" autocomplete="off"></label>
+          <label class="field"><span>المستخدم (البريد الإلكتروني)</span><input name="user" dir="ltr" autocomplete="off"></label>
           <label class="field"><span>مفتاح API</span><input name="api_key" type="password" dir="ltr" autocomplete="new-password"></label>
           <p id="odoo-error" class="form-error" hidden></p>
           <div class="odoo-actions">
@@ -289,15 +289,15 @@
         <form id="rules-form" class="s-form">
           <label class="field"><span>ساعات العمل المطلوبة يومياً</span>
             <div class="input-unit"><input id="r-hours" type="number" min="1" max="24" step="0.5" required><em>ساعة</em></div>
-            <small class="muted">عمل صافي — البريك لا يُحسب منها</small>
+            <small class="muted">عمل صافٍ — لا تُحتسب الاستراحة منها</small>
           </label>
-          <label class="field"><span>الحد الأقصى للبريك في اليوم</span>
+          <label class="field"><span>الحد الأقصى للاستراحة في اليوم</span>
             <div class="input-unit"><input id="r-break" type="number" min="0" max="240" step="5" required><em>دقيقة</em></div>
-            <small class="muted">مجموع كل البريكات</small>
+            <small class="muted">مجموع كل الاستراحات</small>
           </label>
           <label class="field"><span>رصيد الإجازة السنوية الافتراضي</span>
             <div class="input-unit"><input id="r-annual" type="number" min="0" max="90" step="0.5" required><em>يوم</em></div>
-            <small class="muted">تقدر تحدد رصيد مختلف لأي موظف من صفحة الموظفين</small>
+            <small class="muted">يمكنك تحديد رصيد مختلف لأي موظف من صفحة الموظفين</small>
           </label>
           <fieldset class="seg-field">
             <legend>حساب أيام الإجازة من الرصيد</legend>
@@ -305,12 +305,12 @@
               <label><input type="radio" name="leave_count_mode" value="workdays"><span>أيام الدوام فقط</span></label>
               <label><input type="radio" name="leave_count_mode" value="calendar"><span>كل الأيام</span></label>
             </div>
-            <small class="muted">"أيام الدوام فقط" = العطل الأسبوعية والرسمية داخل الإجازة ما تنخصم</small>
+            <small class="muted">"أيام الدوام فقط" = لا تُخصم العطل الأسبوعية والرسمية الواقعة داخل الإجازة</small>
           </fieldset>
           <fieldset class="seg-field">
             <legend>أيام الدوام</legend>
             <div class="seg" id="r-days"></div>
-            <small class="muted">الأيام الباقية عطلة أسبوعية — ما ينحسب فيها غياب، وأي عمل فيها إضافي.</small>
+            <small class="muted">الأيام المتبقية عطلة أسبوعية — لا يُحتسب فيها غياب، وأي عمل فيها يُعدّ إضافياً.</small>
           </fieldset>
           <button class="btn btn-secondary">حفظ</button>
         </form>
@@ -319,7 +319,7 @@
       <!-- الورديات -->
       <section class="card s-card">
         <div class="s-head"><h2>الورديات</h2><button class="btn btn-outline btn-sm" id="shift-add">+ وردية</button></div>
-        <p class="muted small">تحدد وقت بداية الدوام لحساب التأخير. الموظف بدون وردية يتبع الوردية الافتراضية.</p>
+        <p class="muted small">تحدد وقت بداية الدوام لحساب التأخير. يتبع الموظف الذي ليست له وردية الورديةَ الافتراضية.</p>
         <ul class="s-list" id="shift-list"></ul>
       </section>
 
@@ -331,12 +331,12 @@
           <label class="toggle"><input type="checkbox" name="requests"><span>
             <strong>الطلبات</strong><small>طلب جديد للمدير والموارد البشرية، ونتيجة الطلب للموظف</small></span></label>
           <label class="toggle"><input type="checkbox" name="absent"><span>
-            <strong>ما سجل حضوره</strong><small>للموظف، وملخص للمدير بعد بداية الوردية + السماح +
+            <strong>عدم تسجيل الحضور</strong><small>للموظف، وملخص للمدير بعد بداية الوردية + السماح +
             <input type="number" name="absent_after_minutes" min="5" max="240" class="inline-num"> دقيقة</small></span></label>
           <label class="toggle"><input type="checkbox" name="break_over"><span>
-            <strong>تجاوز البريك</strong><small>للموظف وهو في البريك بعد تجاوز الحد</small></span></label>
+            <strong>تجاوز الاستراحة</strong><small>للموظف أثناء الاستراحة بعد تجاوز الحد</small></span></label>
           <label class="toggle"><input type="checkbox" name="forgot_checkout"><span>
-            <strong>نسيان الانصراف</strong><small>للموظف إذا ما زال داخل بعد ساعات الدوام + البريك +
+            <strong>نسيان الانصراف</strong><small>للموظف إذا ظل مسجّلاً داخل الدوام بعد ساعات الدوام + الاستراحة +
             <input type="number" name="forgot_after_hours" min="0.5" max="12" step="0.5" class="inline-num"> ساعة</small></span></label>
           <button class="btn btn-secondary">حفظ</button>
         </form>
@@ -345,7 +345,7 @@
       <!-- أسباب الخروج -->
       <section class="card s-card s-wide">
         <div class="s-head"><h2>أسباب الخروج من الصالة</h2><button class="btn btn-outline btn-sm" id="reason-add">+ سبب</button></div>
-        <p class="muted small">الموظف يختار السبب وقت الخروج. الأسباب المعلّمة "مهمة عمل" ما تنخصم من ساعاته، والباقي ينخصم. وقت التنبيه: إذا طوّل أكثر منه يوصل إشعار له ولمشرفه.</p>
+        <p class="muted small">يختار الموظف السبب عند الخروج. الأسباب المعلّمة "مهمة عمل" لا تُخصم من ساعاته، وتُخصم الأسباب الأخرى. وقت التنبيه: إذا تجاوزه يُرسل إشعار إليه وإلى قائد فريقه.</p>
         <ul class="s-list" id="reason-list"></ul>
       </section>
 
@@ -359,7 +359,7 @@
       <!-- مواقع العمل -->
       <section class="card s-card s-wide">
         <div class="s-head"><h2>مواقع العمل</h2><button class="btn btn-outline btn-sm" id="loc-add">+ موقع</button></div>
-        <p class="muted small">البصمة من الجوال تنقبل فقط داخل هذه المواقع.</p>
+        <p class="muted small">تُقبل البصمة من الجوال داخل هذه المواقع فقط.</p>
         <div class="loc-layout">
           <div id="loc-map" class="map" dir="ltr"></div>
           <ul class="s-list" id="loc-list"></ul>
@@ -369,7 +369,7 @@
       <!-- الأجهزة -->
       <section class="card s-card s-wide">
         <div class="s-head"><h2>أجهزة البصمة الثابتة</h2><button class="btn btn-outline btn-sm" id="dev-add">+ جهاز</button></div>
-        <p class="muted small">التابلت المثبت في المصنع. كل جهاز يتفعّل برمز إعداد يظهر مرة واحدة.</p>
+        <p class="muted small">الأجهزة اللوحية المثبتة في المصنع. يُفعَّل كل جهاز برمز إعداد يظهر مرة واحدة.</p>
         <ul class="s-list" id="dev-list"></ul>
       </section>
     </div>
@@ -386,7 +386,7 @@
         <label class="field"><span>القسم</span><input name="department" list="dept-list"><datalist id="dept-list"></datalist></label>
         <label class="field"><span>الوردية</span><select name="shift_id"></select></label>
         <label class="field"><span>تاريخ المباشرة</span><input name="hire_date" type="date"></label>
-        <label class="field"><span>الإيميل (للإشعارات)</span><input name="email" type="email" dir="ltr" placeholder="name@company.com"></label>
+        <label class="field"><span>البريد الإلكتروني (للإشعارات)</span><input name="email" type="email" dir="ltr" placeholder="name@company.com"></label>
         <label class="field"><span>الجوال</span><input name="mobile" type="tel" dir="ltr" inputmode="tel" placeholder="05xxxxxxxx"></label>
         <label class="field"><span>رصيد الإجازة السنوية</span><div class="input-unit"><input name="annual_leave_days" type="number" min="0" max="90" step="0.5" id="emp-annual"><em>يوم</em></div></label>
         <label class="field"><span id="pin-label">الرمز السري</span><input name="pin" inputmode="numeric" pattern="\d{4,12}" autocomplete="new-password" placeholder="4 أرقام أو أكثر"></label>
@@ -403,15 +403,15 @@
         <legend>الدور</legend>
         <div class="seg">
           <label><input type="radio" name="role" value="employee"><span>موظف</span></label>
-          <label><input type="radio" name="role" value="supervisor"><span>تيم ليدر</span></label>
+          <label><input type="radio" name="role" value="supervisor"><span>قائد الفريق</span></label>
           <label><input type="radio" name="role" value="manager"><span>مدير قسم</span></label>
-          <label><input type="radio" name="role" value="hr_specialist"><span>أخصائي موارد</span></label>
-          <label><input type="radio" name="role" value="hr"><span>مدير موارد</span></label>
+          <label><input type="radio" name="role" value="hr_specialist"><span>أخصائي الموارد البشرية</span></label>
+          <label><input type="radio" name="role" value="hr"><span>مدير الموارد البشرية</span></label>
         </div>
       </fieldset>
       <p class="muted small" id="role-hint"></p>
       <fieldset class="seg-field" id="scope-field">
-        <legend id="scope-legend">المدير يشوف حضور</legend>
+        <legend id="scope-legend">يطّلع المدير على حضور</legend>
         <div class="seg">
           <label><input type="radio" name="scope" value="department"><span>قسمه فقط</span></label>
           <label><input type="radio" name="scope" value="all"><span>كل الشركة</span></label>
@@ -461,9 +461,9 @@
     <form id="loc-form" method="dialog" novalidate>
       <h2 id="loc-dlg-title">موقع عمل</h2>
       <label class="field"><span>اسم الموقع</span><input name="name" required placeholder="مثلاً: المصنع"></label>
-      <p class="muted small">اضغط على الخريطة لتحديد المكان، أو الصق رابط قوقل ماب، أو استخدم موقعك الحالي.</p>
+      <p class="muted small">اضغط على الخريطة لتحديد المكان، أو الصق رابط خرائط Google، أو استخدم موقعك الحالي.</p>
       <div class="loc-tools">
-        <input id="loc-paste" class="a-search" placeholder="رابط قوقل ماب أو إحداثيات (24.71, 46.67)" dir="ltr">
+        <input id="loc-paste" class="a-search" placeholder="رابط خرائط Google أو إحداثيات (24.71, 46.67)" dir="ltr">
         <button type="button" class="btn btn-outline btn-sm" id="loc-here">📍 موقعي الحالي</button>
       </div>
       <div id="loc-pick-map" class="map map-pick" dir="ltr"></div>
@@ -495,7 +495,7 @@
 
   <dialog id="token-dlg" class="dialog">
     <h2>رمز تفعيل الجهاز</h2>
-    <p>افتح هذا الرابط على التابلت <strong>مرة واحدة</strong> وبيتفعّل الجهاز. الرمز ما يظهر مرة ثانية.</p>
+    <p>افتح هذا الرابط على الجهاز اللوحي <strong>مرة واحدة</strong> وسيُفعَّل الجهاز. لن يظهر الرمز مرة أخرى.</p>
     <div class="token-box" dir="ltr"><code id="token-link"></code></div>
     <p class="muted small">أو افتح <code dir="ltr">/kiosk</code> على الجهاز وأدخل الرمز: <code id="token-code" dir="ltr"></code></p>
     <div class="dialog-actions">
@@ -508,9 +508,9 @@
     <form id="reason-form" method="dialog" novalidate>
       <h2 id="reason-dlg-title">سبب خروج</h2>
       <label class="field"><span>اسم السبب</span><input name="name" required maxlength="40" placeholder="مثلاً: عيادة المصنع"></label>
-      <label class="field"><span>تنبيه إذا طوّل أكثر من</span><div class="input-unit"><input name="alert_minutes" type="number" min="1" max="480" required><em>دقيقة</em></div></label>
-      <label class="check"><input type="checkbox" name="counts_as_work"> مهمة عمل (وقتها ما ينخصم من الموظف)</label>
-      <label class="check"><input type="checkbox" name="is_default"> السبب الافتراضي (للخروج من الجوال بدون اختيار)</label>
+      <label class="field"><span>تنبيه إذا تجاوز الخروج</span><div class="input-unit"><input name="alert_minutes" type="number" min="1" max="480" required><em>دقيقة</em></div></label>
+      <label class="check"><input type="checkbox" name="counts_as_work"> مهمة عمل (لا يُخصم وقتها من الموظف)</label>
+      <label class="check"><input type="checkbox" name="is_default"> السبب الافتراضي (للخروج من الجوال دون اختيار سبب)</label>
       <p class="form-error" id="reason-error" hidden></p>
       <div class="dialog-actions">
         <button type="button" class="btn btn-ghost" data-close>إلغاء</button>
@@ -522,7 +522,7 @@
   <dialog id="manual-dlg" class="dialog">
     <form id="manual-form" method="dialog" novalidate>
       <h2>تسجيل بالنيابة</h2>
-      <p class="muted small">مثلاً موظف طلع بدون ما يسجل. الحركة تنحفظ باسمك ووقت تسجيلها.</p>
+      <p class="muted small">مثلاً: موظف خرج دون أن يسجّل. تُحفظ الحركة باسمك وبوقت تسجيلها.</p>
       <label class="field"><span>الموظف</span><select name="employee_id"></select></label>
       <fieldset class="seg-field">
         <legend>الحركة</legend>
@@ -610,7 +610,7 @@
     </div>
     <div class="a-table-wrap md-wrap">
       <table class="a-table md-table">
-        <thead><tr><th>التاريخ</th><th>الحالة</th><th>الحضور</th><th>الانصراف</th><th>العمل</th><th>البريك</th><th>التأخير</th><th>ملاحظات</th></tr></thead>
+        <thead><tr><th>التاريخ</th><th>الحالة</th><th>الحضور</th><th>الانصراف</th><th>العمل</th><th>الاستراحة</th><th>التأخير</th><th>ملاحظات</th></tr></thead>
         <tbody id="md-rows"></tbody>
       </table>
     </div>

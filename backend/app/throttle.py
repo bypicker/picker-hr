@@ -34,7 +34,7 @@ def check(keys: list[tuple]) -> None:
             until = _locked.get(key, 0)
             if until > now:
                 minutes = max(1, round((until - now) / 60))
-                raise HTTPException(429, f"محاولات غلط كثيرة — حاول بعد {minutes} دقيقة")
+                raise HTTPException(429, f"محاولات خاطئة كثيرة — حاول مرة أخرى بعد {minutes} دقيقة")
 
 
 def failed(keys: list[tuple[tuple, int]]) -> None:

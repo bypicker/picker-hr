@@ -8,7 +8,7 @@ const DEFAULT_CENTER = [24.7136, 46.6753]; // الرياض
 const hasMap = () => typeof window.L !== "undefined";
 
 const WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
-const ROLE_LABEL = { employee: "موظف", supervisor: "تيم ليدر", manager: "مدير قسم", hr_specialist: "أخصائي موارد بشرية", hr: "مدير موارد بشرية" };
+const ROLE_LABEL = { employee: "موظف", supervisor: "قائد الفريق", manager: "مدير قسم", hr_specialist: "أخصائي الموارد البشرية", hr: "مدير الموارد البشرية" };
 
 
 function formError(id, msg) {
@@ -34,7 +34,7 @@ const EMP_FILTERS = [
   { key: "all", label: "الكل", test: (e) => e.active },
   { key: "admins", label: "الصلاحيات", test: (e) => e.active && e.role !== "employee" },
   { key: "kiosk", label: "جهاز المصنع فقط", test: (e) => e.active && !e.allow_mobile },
-  { key: "inactive", label: "موقوفين", test: (e) => !e.active },
+  { key: "inactive", label: "الموقوفون", test: (e) => !e.active },
 ];
 
 views.employees = async function loadEmployees() {
@@ -144,7 +144,7 @@ async function loadEmpBalance(id) {
 }
 $("eb-add").addEventListener("click", async () => {
   const days = Number($("eb-days").value), note = $("eb-note").value.trim();
-  if (!days) return formError("emp-error", "اكتب عدد الأيام (موجب للإضافة، سالب للخصم)");
+  if (!days) return formError("emp-error", "أدخل عدد الأيام (موجب للإضافة، سالب للخصم)");
   if (note.length < 2) return formError("emp-error", "اكتب سبب التعديل");
   try {
     await api(`/api/admin/employees/${editingEmp.id}/adjustments`, {
@@ -159,15 +159,15 @@ $("eb-add").addEventListener("click", async () => {
 
 const ROLE_HINT = {
   employee: "",
-  supervisor: "التيم ليدر يدخل لوحة المشرف: يتابع الحضور والانصراف، يسجّل البريكات بالنيابة، ويفتح المساءلات. ما يشوف الطلبات ولا التقارير.",
-  manager: "مدير القسم يدخل لوحة التحكم: حضور قسمه، واعتماد طلبات قسمه، والتقرير الشهري.",
-  hr_specialist: "الأخصائي: كل العمليات (الموظفين، الإعدادات، التقارير، التصحيحات) — بدون اعتماد الطلبات وقرارات المساءلات.",
-  hr: "مدير الموارد البشرية: كل شي، والموافقات: اعتماد الطلبات وقرارات المساءلات.",
+  supervisor: "قائد الفريق يدخل لوحة قائد الفريق: يتابع الحضور والانصراف، ويسجّل الاستراحات بالنيابة، ويفتح المساءلات. لا يطّلع على الطلبات ولا التقارير.",
+  manager: "مدير القسم يدخل لوحة التحكم: متابعة حضور قسمه، واعتماد طلبات قسمه، والتقرير الشهري.",
+  hr_specialist: "أخصائي الموارد البشرية: جميع العمليات (الموظفون، الإعدادات، التقارير، التصحيحات) — دون اعتماد الطلبات وقرارات المساءلات.",
+  hr: "مدير الموارد البشرية: جميع الصلاحيات، بما فيها الموافقات: اعتماد الطلبات وقرارات المساءلات.",
 };
 function toggleScope() {
   const role = $("emp-form").querySelector("[name=role]:checked").value;
   $("scope-field").hidden = !["manager", "supervisor"].includes(role);
-  $("scope-legend").textContent = role === "supervisor" ? "التيم ليدر يتابع" : "المدير يشوف حضور";
+  $("scope-legend").textContent = role === "supervisor" ? "يتابع قائد الفريق" : "يطّلع المدير على حضور";
   $("role-hint").textContent = ROLE_HINT[role];
   $("role-hint").hidden = !ROLE_HINT[role];
 }
@@ -191,11 +191,11 @@ $("emp-form").addEventListener("submit", async (ev) => {
     active: editingEmp ? f.active.checked : true,
     pin: f.pin.value.trim() || null,
   };
-  if (!/^\d+$/.test(body.code)) return formError("emp-error", "الرقم الوظيفي أرقام فقط");
+  if (!/^\d+$/.test(body.code)) return formError("emp-error", "الرقم الوظيفي يتكون من أرقام فقط");
   if (!body.name) return formError("emp-error", "الاسم مطلوب");
   if (!editingEmp && !body.pin) return formError("emp-error", "الرمز السري مطلوب للموظف الجديد");
-  if (body.pin && !/^\d{4,12}$/.test(body.pin)) return formError("emp-error", "الرمز السري من 4 إلى 12 رقم");
-  if (body.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) return formError("emp-error", "صيغة الإيميل غير صحيحة");
+  if (body.pin && !/^\d{4,12}$/.test(body.pin)) return formError("emp-error", "الرمز السري من 4 إلى 12 رقماً");
+  if (body.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) return formError("emp-error", "صيغة البريد الإلكتروني غير صحيحة");
   try {
     if (editingEmp) await api(`/api/admin/employees/${editingEmp.id}`, { method: "PUT", body: JSON.stringify(body) });
     else await api("/api/admin/employees", { method: "POST", body: JSON.stringify(body) });
@@ -267,12 +267,12 @@ $("rules-form").addEventListener("submit", async (ev) => {
     annual_leave_days: Number($("r-annual").value),
     leave_count_mode: $("rules-form").querySelector("[name=leave_count_mode]:checked").value,
   };
-  if (!(body.annual_leave_days >= 0 && body.annual_leave_days <= 90)) return toast("رصيد الإجازة بين 0 و 90 يوم", true);
+  if (!(body.annual_leave_days >= 0 && body.annual_leave_days <= 90)) return toast("رصيد الإجازة بين 0 و 90 يوماً", true);
   if (!(body.required_hours >= 1 && body.required_hours <= 24)) return toast("ساعات العمل بين 1 و 24", true);
-  if (!(body.break_limit_minutes >= 0 && body.break_limit_minutes <= 240)) return toast("حد البريك بين 0 و 240 دقيقة", true);
+  if (!(body.break_limit_minutes >= 0 && body.break_limit_minutes <= 240)) return toast("حد الاستراحة بين 0 و 240 دقيقة", true);
   try {
     await api("/api/admin/rules", { method: "PUT", body: JSON.stringify(body) });
-    toast(`تم الحفظ: ${body.required_hours} ساعات عمل · بريك ${body.break_limit_minutes} دقيقة`);
+    toast(`تم الحفظ: ${body.required_hours} ساعات عمل · استراحة ${body.break_limit_minutes} دقيقة`);
     views.settings();
   } catch (err) { toast(err.message, true); }
 });
@@ -284,7 +284,7 @@ function renderReasons() {
   for (const r of exitReasons) {
     const actions = [["تعديل", () => openReason(r)]];
     if (!r.is_default) actions.push(["حذف", () => deleteReason(r), "danger"]);
-    const meta = `تنبيه بعد ${r.alert_minutes} دقيقة · ` + (r.counts_as_work ? "مهمة عمل، ما تنخصم" : "تنخصم من ساعات العمل");
+    const meta = `تنبيه بعد ${r.alert_minutes} دقيقة · ` + (r.counts_as_work ? "مهمة عمل، لا تُخصم" : "تُخصم من ساعات العمل");
     ul.append(listItem(r.name, meta, actions, r.is_default ? "افتراضي" : null));
   }
 }
@@ -305,8 +305,8 @@ $("reason-form").addEventListener("submit", async (ev) => {
   const f = ev.target;
   const body = { name: f.name.value.trim(), alert_minutes: Number(f.alert_minutes.value),
                  counts_as_work: f.counts_as_work.checked, is_default: f.is_default.checked };
-  if (!body.name) return formError("reason-error", "اكتب اسم السبب");
-  if (!(body.alert_minutes >= 1)) return formError("reason-error", "وقت التنبيه دقيقة على الأقل");
+  if (!body.name) return formError("reason-error", "أدخل اسم السبب");
+  if (!(body.alert_minutes >= 1)) return formError("reason-error", "يجب أن يكون وقت التنبيه دقيقة واحدة على الأقل");
   try {
     await api(editingReason ? `/api/admin/exit-reasons/${editingReason.id}` : "/api/admin/exit-reasons",
       { method: editingReason ? "PUT" : "POST", body: JSON.stringify(body) });
@@ -314,7 +314,7 @@ $("reason-form").addEventListener("submit", async (ev) => {
   } catch (err) { formError("reason-error", err.message); }
 });
 async function deleteReason(r) {
-  if (!(await confirmDialog("حذف السبب", `حذف "${r.name}"؟ الحركات القديمة تبقى مسجلة بنفس السبب.`, "حذف"))) return;
+  if (!(await confirmDialog("حذف السبب", `حذف "${r.name}"؟ تبقى الحركات السابقة مسجلة بالسبب نفسه.`, "حذف"))) return;
   try { await api(`/api/admin/exit-reasons/${r.id}`, { method: "DELETE" }); toast("تم الحذف"); views.settings(); }
   catch (err) { toast(err.message, true); }
 }
@@ -326,8 +326,8 @@ function renderNotify() {
   f.absent_after_minutes.value = n.absent_after_minutes;
   f.forgot_after_hours.value = n.forgot_after_hours;
   $("n-email-status").textContent = settings.email_enabled
-    ? "الإشعارات تظهر داخل النظام (الجرس)، وتنرسل بالإيميل للموظفين اللي لهم إيميل مسجل."
-    : "الإشعارات تظهر داخل النظام (الجرس). الإيميل غير مفعّل — يتفعّل بضبط إعدادات SMTP على السيرفر.";
+    ? "تظهر الإشعارات داخل النظام (الجرس)، وتُرسل بالبريد الإلكتروني للموظفين الذين لديهم بريد مسجل."
+    : "تظهر الإشعارات داخل النظام (الجرس). البريد الإلكتروني غير مفعّل — يُفعَّل بضبط إعدادات SMTP على الخادم.";
 }
 $("notify-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -347,7 +347,7 @@ for (const i of document.querySelectorAll("#notify-form .inline-num")) i.addEven
 function renderHolidays() {
   const ul = $("hol-list");
   ul.replaceChildren();
-  if (!settings.holidays.length) ul.append(el("li", "s-empty", "ما فيه عطل رسمية مسجلة."));
+  if (!settings.holidays.length) ul.append(el("li", "s-empty", "لا توجد عطل رسمية مسجلة."));
   // تجميع الأيام المتتالية بنفس الاسم في سطر واحد
   const groups = [];
   for (const h of settings.holidays) {
@@ -382,7 +382,7 @@ $("hol-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const f = ev.target;
   const body = { name: f.name.value.trim(), date: f.date.value, days: Number(f.days.value) || 1 };
-  if (!body.name || !body.date) return formError("hol-error", "الاسم والتاريخ مطلوبين");
+  if (!body.name || !body.date) return formError("hol-error", "الاسم والتاريخ مطلوبان");
   try {
     const r = await api("/api/admin/holidays", { method: "POST", body: JSON.stringify(body) });
     $("hol-dlg").close(); toast(`تمت إضافة ${r.added} ${r.added === 1 ? "يوم" : "أيام"}`); views.settings();
@@ -415,7 +415,7 @@ $("shift-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const f = ev.target;
   const body = { name: f.name.value.trim(), start_time: f.start_time.value, grace_minutes: Number(f.grace_minutes.value), is_default: f.is_default.checked };
-  if (!body.name || !body.start_time) return formError("shift-error", "الاسم ووقت البداية مطلوبين");
+  if (!body.name || !body.start_time) return formError("shift-error", "الاسم ووقت البداية مطلوبان");
   try {
     await api(editingShift ? `/api/admin/shifts/${editingShift.id}` : "/api/admin/shifts",
       { method: editingShift ? "PUT" : "POST", body: JSON.stringify(body) });
@@ -423,7 +423,7 @@ $("shift-form").addEventListener("submit", async (ev) => {
   } catch (err) { formError("shift-error", err.message); }
 });
 async function deleteShift(s) {
-  if (!(await confirmDialog("حذف الوردية", `حذف "${s.name}"؟ موظفينها بيرجعون للوردية الافتراضية.`, "حذف"))) return;
+  if (!(await confirmDialog("حذف الوردية", `حذف "${s.name}"؟ سيُنقل موظفوها إلى الوردية الافتراضية.`, "حذف"))) return;
   try { await api(`/api/admin/shifts/${s.id}`, { method: "DELETE" }); toast("تم الحذف"); views.settings(); }
   catch (err) { toast(err.message, true); }
 }
@@ -437,7 +437,7 @@ const brandCircle = (lat, lng, r) => L.circle([lat, lng], { radius: r, color: "#
 function renderLocations() {
   const ul = $("loc-list");
   ul.replaceChildren();
-  if (!settings.locations.length) ul.append(el("li", "s-empty", "ما فيه مواقع — البصمة من الجوال متوقفة لين تضيف موقع."));
+  if (!settings.locations.length) ul.append(el("li", "s-empty", "لا توجد مواقع — البصمة من الجوال متوقفة حتى تضيف موقعاً."));
   for (const l of settings.locations) {
     ul.append(listItem(l.name, `نطاق ${Math.round(l.radius_m)} م · ${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}`,
       [["عرض", () => overviewMap && overviewMap.fitBounds(L.latLng(l.lat, l.lng).toBounds(l.radius_m * 2.4), { maxZoom: 17 })],
@@ -522,8 +522,8 @@ $("loc-paste").addEventListener("input", (ev) => {
   if (!v) return formError("loc-error");
   const c = parseCoords(v);
   if (c && Math.abs(c[0]) <= 90 && Math.abs(c[1]) <= 180) { formError("loc-error"); setPick(c[0], c[1]); }
-  else if (/goo\.gl|maps\.app/.test(v)) formError("loc-error", "الرابط المختصر ما يحتوي إحداثيات — افتحه في المتصفح وانسخ الرابط الكامل من شريط العنوان");
-  else formError("loc-error", "ما قدرت أقرأ الإحداثيات من هذا النص");
+  else if (/goo\.gl|maps\.app/.test(v)) formError("loc-error", "الرابط المختصر لا يحتوي على إحداثيات — افتحه في المتصفح وانسخ الرابط الكامل من شريط العنوان");
+  else formError("loc-error", "تعذّرت قراءة الإحداثيات من هذا النص");
 });
 $("loc-here").addEventListener("click", () => {
   if (!navigator.geolocation) return formError("loc-error", "المتصفح لا يدعم تحديد الموقع");
@@ -548,7 +548,7 @@ $("loc-form").addEventListener("submit", async (ev) => {
   } catch (err) { formError("loc-error", err.message); }
 });
 async function deleteLocation(l) {
-  if (!(await confirmDialog("حذف الموقع", `حذف "${l.name}"؟ ما عاد أحد يقدر يبصم من الجوال داخل هذا النطاق.`, "حذف"))) return;
+  if (!(await confirmDialog("حذف الموقع", `حذف "${l.name}"؟ لن يتمكن أحد بعد ذلك من تسجيل البصمة من الجوال داخل هذا النطاق.`, "حذف"))) return;
   try { await api(`/api/admin/locations/${l.id}`, { method: "DELETE" }); toast("تم الحذف"); views.settings(); }
   catch (err) { toast(err.message, true); }
 }
@@ -557,7 +557,7 @@ async function deleteLocation(l) {
 function renderDevices() {
   const ul = $("dev-list");
   ul.replaceChildren();
-  if (!settings.devices.length) ul.append(el("li", "s-empty", "ما فيه أجهزة مسجلة."));
+  if (!settings.devices.length) ul.append(el("li", "s-empty", "لا توجد أجهزة مسجلة."));
   for (const d of settings.devices) {
     const actions = [["تعديل", () => openDevice(d)], ["رمز جديد", () => resetDevice(d)]];
     actions.push(d.active ? ["إيقاف", () => toggleDevice(d, false), "danger"] : ["تفعيل", () => toggleDevice(d, true)]);
@@ -597,14 +597,14 @@ $("dev-form").addEventListener("submit", async (ev) => {
   } catch (err) { formError("dev-error", err.message); }
 });
 async function resetDevice(d) {
-  if (!(await confirmDialog("رمز تفعيل جديد", `الجهاز "${d.name}" بيتوقف فوراً لين تفعّله بالرمز الجديد.`, "إصدار رمز"))) return;
+  if (!(await confirmDialog("رمز تفعيل جديد", `الجهاز "${d.name}" سيتوقف فوراً حتى تفعّله بالرمز الجديد.`, "إصدار رمز"))) return;
   try { showToken((await api(`/api/admin/devices/${d.id}/reset`, { method: "POST" })).setup_token); views.settings(); }
   catch (err) { toast(err.message, true); }
 }
 async function toggleDevice(d, active) {
   const ok = active
-    ? await confirmDialog("تفعيل الجهاز", `تفعيل "${d.name}"؟ يرجع يشتغل بنفس رمزه السابق.`, "تفعيل")
-    : await confirmDialog("إيقاف الجهاز", `إيقاف "${d.name}"؟ ما عاد أحد يقدر يبصم منه.`, "إيقاف");
+    ? await confirmDialog("تفعيل الجهاز", `تفعيل "${d.name}"؟ سيعود للعمل برمزه السابق نفسه.`, "تفعيل")
+    : await confirmDialog("إيقاف الجهاز", `إيقاف "${d.name}"؟ لن يتمكن أحد بعد ذلك من تسجيل البصمة منه.`, "إيقاف");
   if (!ok) return;
   try {
     await api(`/api/admin/devices/${d.id}`, { method: "PUT", body: JSON.stringify({ name: d.name, location_id: d.location_id, active }) });
@@ -619,7 +619,7 @@ function showToken(tok) {
 }
 $("token-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText($("token-link").textContent); toast("تم نسخ الرابط"); }
-  catch { toast("ما قدرت أنسخ — حدد الرابط وانسخه يدوياً", true); }
+  catch { toast("تعذّر النسخ — حدد الرابط وانسخه يدوياً", true); }
 });
 
 // ---------- الربط مع أودو ----------
@@ -635,11 +635,11 @@ function renderOdoo() {
   const lastErr = s.log.find((l) => l.kind === "employees");
   const ok = s.enabled && (!lastErr || lastErr.ok);
   $("odoo-badge").className = "badge " + (!s.enabled ? "absent" : ok ? "working" : "left_short");
-  $("odoo-badge").textContent = !s.enabled ? "غير مربوط" : ok ? "مربوط" : "فيه مشكلة";
+  $("odoo-badge").textContent = !s.enabled ? "غير مربوط" : ok ? "مربوط" : "توجد مشكلة";
   if (document.activeElement?.form !== f) {
     f.url.value = s.url || ""; f.db.value = s.db || ""; f.user.value = s.user || "";
     f.api_key.value = "";
-    f.api_key.placeholder = s.has_key ? "محفوظ — اتركه فاضي لإبقائه" : "";
+    f.api_key.placeholder = s.has_key ? "محفوظ — اتركه فارغاً لإبقائه" : "";
   }
   $("odoo-sync").hidden = $("odoo-off").hidden = !s.enabled;
   const info = $("odoo-info");
@@ -647,8 +647,8 @@ function renderOdoo() {
   if (s.enabled) {
     const item = (label, value) => { const sp = el("span", null, label + " "); sp.append(el("strong", null, value)); return sp; };
     info.append(
-      item("آخر مزامنة:", s.last_sync ? `${fmtShortDate(s.last_sync.slice(0, 10))} ${fmtTime(new Date(s.last_sync))}` : "لسا"),
-      item("موظفين مربوطين:", String(s.linked_employees)),
+      item("آخر مزامنة:", s.last_sync ? `${fmtShortDate(s.last_sync.slice(0, 10))} ${fmtTime(new Date(s.last_sync))}` : "لم تتم بعد"),
+      item("الموظفون المربوطون:", String(s.linked_employees)),
       item("فترات حضور مفتوحة في أودو:", String(s.open_attendances)));
   }
   const ul = $("odoo-log");
@@ -668,23 +668,23 @@ function odooBody() {
 $("odoo-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   formError("odoo-error");
-  const btn = ev.submitter; btn.disabled = true; btn.textContent = "جاري الاختبار…";
+  const btn = ev.submitter; btn.disabled = true; btn.textContent = "جارٍ الاختبار…";
   try {
     odooState = await api("/api/admin/odoo", { method: "PUT", body: JSON.stringify(odooBody()) });
     renderOdoo();
-    toast("تم الربط — جاري المزامنة الأولى…");
+    toast("تم الربط — جارٍ تنفيذ المزامنة الأولى…");
     await runOdooSync();
   } catch (err) { formError("odoo-error", err.message); }
   finally { btn.disabled = false; btn.textContent = "حفظ واختبار"; }
 });
 
 async function runOdooSync() {
-  const b = $("odoo-sync"); b.disabled = true; b.textContent = "جاري المزامنة…";
+  const b = $("odoo-sync"); b.disabled = true; b.textContent = "جارٍ المزامنة…";
   try {
     const r = await api("/api/admin/odoo/sync", { method: "POST" });
     odooState = r; renderOdoo();
     const failed = Object.values(r.result || {}).some((x) => x && x.error) || (r.result?.schedule?.lunch > 0);
-    toast(r.result?.skipped || (failed ? "تمت المزامنة، وفيه تنبيهات — شوف السجل" : "تمت المزامنة"), failed);
+    toast(r.result?.skipped || (failed ? "تمت المزامنة مع وجود تنبيهات — راجع السجل" : "تمت المزامنة"), failed);
     if (!failed) views.settings();
   } catch (err) { toast(err.message, true); }
   finally { b.disabled = false; b.textContent = "مزامنة الآن"; }
@@ -692,7 +692,7 @@ async function runOdooSync() {
 $("odoo-sync").addEventListener("click", runOdooSync);
 
 $("odoo-off").addEventListener("click", async () => {
-  if (!(await confirmDialog("فك الربط", "توقف المزامنة مع أودو. البيانات الموجودة في المنصة تبقى. متأكد؟", "فك الربط"))) return;
+  if (!(await confirmDialog("فك الربط", "ستتوقف المزامنة مع أودو، وتبقى البيانات الموجودة في المنصة. هل أنت متأكد؟", "فك الربط"))) return;
   try { odooState = await api("/api/admin/odoo", { method: "DELETE" }); renderOdoo(); toast("تم فك الربط"); }
   catch (err) { toast(err.message, true); }
 });

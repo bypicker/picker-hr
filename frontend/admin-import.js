@@ -9,11 +9,11 @@ function importDialog() {
   d.classList.add("imp-dlg");
   const wrap = el("div", "imp");
   wrap.append(el("h2", null, "استيراد الموظفين من Excel"),
-    el("p", "muted small", "ارفع \"سجل الموظفين\" (ورقة نشط وغير نشط) أو ملف بيزات. الرمز الأول لكل موظف = آخر 4 أرقام من جواله، ويغيّره أول ما يدخل. الموظف الموجود بنفس الرقم تنحدّث بياناته بدون لمس رمزه."));
+    el("p", "muted small", "ارفع \"سجل الموظفين\" (ورقة نشط وغير نشط) أو ملف بيزات. الرمز الأول لكل موظف = آخر 4 أرقام من جواله، ويغيّره عند أول دخول. الموظف الموجود بالرقم نفسه تُحدَّث بياناته دون تغيير رمزه."));
   const file = el("input"); file.type = "file"; file.accept = ".xlsx";
   const inc = el("label", "check");
   const ic = el("input"); ic.type = "checkbox"; ic.checked = true;
-  inc.append(ic, el("span", null, " استورد غير النشطين كأرشيف"));
+  inc.append(ic, el("span", null, " استيراد غير النشطين كأرشيف"));
   const err = el("p", "form-error"); err.hidden = true;
   const out = el("div", "imp-out");
   const acts = el("div", "dialog-actions");
@@ -37,14 +37,14 @@ function importDialog() {
   const preview = async () => {
     if (!file.files[0]) return;
     impFile = await file.files[0].arrayBuffer();
-    out.replaceChildren(el("p", "muted", "جاري القراءة…"));
+    out.replaceChildren(el("p", "muted", "جارٍ القراءة…"));
     try { renderImport(out, await send(true), false); go.hidden = false; }
     catch (e) { out.replaceChildren(); err.textContent = e.message; err.hidden = false; go.hidden = true; }
   };
   file.addEventListener("change", preview);
   ic.addEventListener("change", preview);
   go.addEventListener("click", async () => {
-    go.disabled = true; go.textContent = "جاري الاستيراد…";
+    go.disabled = true; go.textContent = "جارٍ الاستيراد…";
     try {
       const r = await send(false);
       renderImport(out, r, true);
@@ -62,12 +62,12 @@ function renderImport(box, r, done) {
   const t = r.totals;
   const sum = el("div", "imp-sum");
   const chip = (label, n, cls) => { if (n) sum.append(el("span", "imp-chip " + cls, `${label}: ${n}`)); };
-  chip(done ? "انضاف" : "جديد", t.create, "c-new"); chip(done ? "تحدّث" : "تحديث", t.update, "c-upd");
+  chip(done ? "أُضيف" : "جديد", t.create, "c-new"); chip(done ? "حُدِّث" : "تحديث", t.update, "c-upd");
   chip("منها أرشيف", t.archive, "c-arc"); chip("تجاهل", t.skip, "c-skip"); chip("أخطاء", t.error, "c-err");
   box.append(sum);
   if (done && r.random_pins && r.random_pins.length) {
     const pins = el("div", "imp-pins");
-    pins.append(el("strong", null, "رموز مؤقتة (ما عندهم جوال في الملف) — سلّمها لهم، وبيغيّرونها أول دخول:"));
+    pins.append(el("strong", null, "رموز مؤقتة (لا يوجد لهم رقم جوال في الملف) — سلّمها لهم، وسيغيّرونها عند أول دخول:"));
     const ul = el("ul");
     for (const p of r.random_pins) ul.append(el("li", null, `${p.name} (${p.code}): ${p.pin}`));
     const pr = el("button", "btn btn-ghost btn-sm", "طباعة"); pr.type = "button";

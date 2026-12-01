@@ -29,8 +29,8 @@ router = APIRouter()
 
 CATEGORIES = {
     "late": "تأخير عن بداية الدوام",
-    "break_over": "تجاوز وقت البريك",
-    "exit_overdue": "تأخر في الرجوع للصالة",
+    "break_over": "تجاوز وقت الاستراحة",
+    "exit_overdue": "التأخر في العودة إلى الصالة",
     "absence": "غياب",
     "early_leave": "انصراف قبل الموعد",
     "behavior": "سلوك أو مخالفة تعليمات",
@@ -170,7 +170,7 @@ def day_facts(conn, employee_id: int, d: date, now: datetime, entry: dict | None
         limit, work = alerts.get(ev.reason_id, (15, False))
         minutes = ((end or now) - ev.ts).total_seconds() / 60
         if minutes > limit:
-            overdue.append({"reason": ev.reason_name or "بريك", "minutes": round(minutes), "allowed": limit,
+            overdue.append({"reason": ev.reason_name or "استراحة", "minutes": round(minutes), "allowed": limit,
                             "at": ev.ts.isoformat(), "returned": end.isoformat() if end else None,
                             "counts_as_work": work})
     keys = ("status", "first_check_in", "last_check_out", "worked_seconds", "required_seconds", "late_seconds",
@@ -193,11 +193,11 @@ def _violations(facts: dict, d: date, today: date, now: datetime) -> list[tuple[
     if late >= 60:
         out.append(("late", f"تأخر {_mins(late)} عن بداية الدوام ({facts['shift_start']})", _late_key(late)))
     if (facts.get("break_over_seconds") or 0) >= 60:
-        out.append(("break_over", f"تجاوز وقت البريك المسموح بـ {_mins(facts['break_over_seconds'])}", "out_of_place"))
+        out.append(("break_over", f"تجاوز وقت الاستراحة المسموح بـ {_mins(facts['break_over_seconds'])}", "out_of_place"))
     over = [x for x in facts.get("overdue_exits", []) if not x["counts_as_work"]]
     if over:
         parts = "، ".join(f"{x['reason']} {x['minutes']} د (المسموح {x['allowed']})" for x in over)
-        out.append(("exit_overdue", f"تأخر في الرجوع للصالة: {parts}", "out_of_place"))
+        out.append(("exit_overdue", f"تأخر في العودة إلى الصالة: {parts}", "out_of_place"))
     if facts.get("status") == ABSENT:
         start = facts.get("shift_start")
         if d < today or (start and now >= at(d, start) + timedelta(hours=1)):
@@ -205,7 +205,7 @@ def _violations(facts: dict, d: date, today: date, now: datetime) -> list[tuple[
     if facts.get("status") == LEFT_SHORT:
         short = (facts.get("required_seconds") or 0) - (facts.get("worked_seconds") or 0)
         out.append(("early_leave", f"انصرف قبل إكمال الساعات: عمل {_mins(facts['worked_seconds'] or 0)} من أصل "
-                                   f"{_mins(facts['required_seconds'] or 0)} (ناقص {_mins(short)})",
+                                   f"{_mins(facts['required_seconds'] or 0)} (بنقص {_mins(short)})",
                     "early_15" if short <= 15 * 60 else "early_over_15"))
     return out
 
@@ -314,21 +314,21 @@ def create(body: InquiryIn, me=Depends(require_staff)):
     if body.work_date > db.local_date(now):
         raise HTTPException(422, "التاريخ في المستقبل")
     if body.work_date < db.local_date(now) - timedelta(days=MAX_AGE_DAYS):
-        raise HTTPException(422, f"ما تنفتح مساءلة على مخالفة مضى عليها أكثر من {MAX_AGE_DAYS} يوم (المادة 71 من نظام العمل)")
+        raise HTTPException(422, f"لا يجوز فتح مساءلة على مخالفة مضى عليها أكثر من {MAX_AGE_DAYS} يوماً (المادة 71 من نظام العمل)")
     with db.connect() as conn:
         rule = _rule(conn, body.violation_rule_id)
         if body.violation_rule_id and (rule is None or not rule["active"]):
             raise HTTPException(422, "البند غير موجود في لائحة الجزاءات")
         emp = _in_scope(conn, me, body.employee_id)
         if emp["id"] == me["id"]:
-            raise HTTPException(403, "ما تقدر تفتح مساءلة على نفسك")
+            raise HTTPException(403, "لا يمكنك فتح مساءلة على نفسك")
         if not _can_target(me, emp):
-            raise HTTPException(403, "المساءلة على المدراء والموارد البشرية يفتحها مدير الموارد البشرية")
+            raise HTTPException(403, "المساءلة على المديرين وموظفي الموارد البشرية يفتحها مدير الموارد البشرية فقط")
         dup = conn.execute("SELECT 1 FROM inquiries WHERE employee_id = ? AND work_date = ? AND category = ?"
                            " AND status != 'cancelled'",
                            (emp["id"], body.work_date.isoformat(), body.category)).fetchone()
         if dup and body.category not in ("behavior", "other"):
-            raise HTTPException(409, f"فيه مساءلة مفتوحة على {emp['name']} لنفس المخالفة في هذا اليوم")
+            raise HTTPException(409, f"توجد مساءلة مفتوحة على {emp['name']} للمخالفة نفسها في هذا اليوم")
         facts = day_facts(conn, emp["id"], body.work_date, now)
         rule_id = body.violation_rule_id
         if rule_id is None:   # بدون بند: نحدده من نوع المخالفة وأرقام البصمة (مثلاً شريحة التأخير)
@@ -394,7 +394,7 @@ def decide(inquiry_id: int, body: DecisionIn, me=Depends(require_hr_manager)):
         if not body.deduction_days:
             raise HTTPException(422, "حدد أيام الخصم (حتى 5 أيام للمخالفة الواحدة)")
         if abs(round(body.deduction_days * 100) - body.deduction_days * 100) > 1e-6:
-            raise HTTPException(422, "الخصم بالأيام أو نسبة من أجر اليوم (مثلاً 0.05 = 5%)")
+            raise HTTPException(422, "يكون الخصم بالأيام أو بنسبة من أجر اليوم (مثلاً 0.05 = 5%)")
     if body.decision == "other_action" and not (body.note or "").strip():
         raise HTTPException(422, "اكتب الإجراء (مثلاً: تأجيل الترقية، أو الإحالة للتحقيق)")
     days = body.deduction_days if body.decision == "deduction" else None
@@ -404,7 +404,7 @@ def decide(inquiry_id: int, body: DecisionIn, me=Depends(require_hr_manager)):
         if r is None:
             raise HTTPException(404, "المساءلة غير موجودة")
         if r["employee_id"] == me["id"]:
-            raise HTTPException(403, "ما تقدر تقرر في مساءلة عليك")
+            raise HTTPException(403, "لا يمكنك اتخاذ القرار في مساءلة مفتوحة عليك")
         if r["status"] not in ("awaiting_reply", "replied"):
             raise HTTPException(409, "تم البت في هذه المساءلة")
         note = (body.note or "").strip() or None
@@ -429,12 +429,12 @@ def cancel(inquiry_id: int, me=Depends(require_staff)):
             raise HTTPException(404, "المساءلة غير موجودة")
         _in_scope(conn, me, r["employee_id"])
         if r["status"] not in ("awaiting_reply", "replied"):
-            raise HTTPException(409, "ما تنلغي بعد القرار")
+            raise HTTPException(409, "لا يمكن إلغاء المساءلة بعد صدور القرار")
         if me["id"] != r["created_by"] and me["role"] not in db.HR_ROLES:
-            raise HTTPException(403, "يلغيها اللي فتحها أو الموارد البشرية")
+            raise HTTPException(403, "لا يلغي المساءلة إلا من فتحها أو الموارد البشرية")
         conn.execute("UPDATE inquiries SET status = 'cancelled', decided_by = ?, decided_at = ? WHERE id = ?",
                      (me["id"], db.utcnow().isoformat(), inquiry_id))
-        notify.notify(conn, r["employee_id"], "inquiry_cancelled", "انلغت المساءلة",
+        notify.notify(conn, r["employee_id"], "inquiry_cancelled", "أُلغيت المساءلة",
                       CATEGORIES.get(r["category"]), "/#inquiries", f"inquiry_cancelled:{inquiry_id}")
     return {"ok": True}
 
@@ -533,7 +533,7 @@ def my_inquiries(emp=Depends(current_session)):
 @router.post("/api/my/inquiries/{inquiry_id}/reply")
 def reply(inquiry_id: int, body: ReplyIn, emp=Depends(current_session)):
     if emp["session_device_id"] is not None:
-        raise HTTPException(403, "الرد على المساءلة من جوالك، مو من جهاز البصمة")
+        raise HTTPException(403, "الرد على المساءلة يكون من جوالك، لا من جهاز البصمة")
     now = db.utcnow()
     with db.connect() as conn:
         r = conn.execute(SELECT + " WHERE q.id = ? AND q.employee_id = ?", (inquiry_id, emp["id"])).fetchone()
@@ -557,7 +557,7 @@ def check_overdue_replies(conn, now: datetime) -> int:
     sent = 0
     for r in conn.execute(SELECT + " WHERE q.status = 'awaiting_reply' AND q.reply_due < ?", (now.isoformat(),)):
         sent += notify.notify_many(conn, _hr_managers(conn, exclude=r["employee_id"]), "inquiry_no_reply",
-                                   f"ما رد {r['employee_name']} على المساءلة",
-                                   f"{CATEGORIES.get(r['category'])} — انتهت مهلة الرد، تقدر تقرر الحين",
+                                   f"لم يرد {r['employee_name']} على المساءلة",
+                                   f"{CATEGORIES.get(r['category'])} — انتهت مهلة الرد، ويمكنك اتخاذ القرار الآن",
                                    "/admin#inquiries", f"inquiry_no_reply:{r['id']}")
     return sent

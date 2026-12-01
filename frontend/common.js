@@ -5,11 +5,11 @@ const $ = (id) => document.getElementById(id);
 
 const ACTION_UI = {
   check_in:    { label: "تسجيل حضور",    toast: "تم تسجيل الحضور" },
-  break_start: { label: "بدء البريك",     toast: "بدأ البريك — العداد متوقف" },
-  break_end:   { label: "رجوع من البريك", toast: "أهلاً بعودتك — استُؤنف العداد" },
+  break_start: { label: "بدء الاستراحة",   toast: "بدأت الاستراحة — العداد متوقف" },
+  break_end:   { label: "العودة من الاستراحة", toast: "أهلاً بعودتك — استُؤنف العداد" },
   check_out:   { label: "انصراف",         toast: "تم تسجيل الانصراف" },
 };
-const STATE_UI = { off: "خارج الدوام", working: "على رأس العمل", on_break: "في البريك" };
+const STATE_UI = { off: "خارج الدوام", working: "على رأس العمل", on_break: "في الاستراحة" };
 
 function makeStore(key) {
   return {
@@ -45,7 +45,7 @@ function makeApi(headers, onUnauthorized) {
     try {
       res = await fetch(path, { ...options, headers: { "Content-Type": "application/json", ...headers() } });
     } catch {
-      throw new Error("تعذّر الاتصال بالسيرفر — تحقق من الإنترنت");
+      throw new Error("تعذّر الاتصال بالخادم — تحقق من اتصال الإنترنت");
     }
     const body = await res.json().catch(() => ({}));
     if (res.status === 401 && onUnauthorized) onUnauthorized(body);
@@ -86,7 +86,7 @@ function confirmCheckout(worked, required) {
   const left = required - worked;
   return left > 60
     ? confirmDialog("لم تكتمل ساعات الدوام",
-        `اشتغلت ${durationText(worked)} من ${required / 3600} ساعات. المتبقي ${durationText(left)}. هل تريد الانصراف الآن؟`,
+        `عملت ${durationText(worked)} من ${required / 3600} ساعات. المتبقي ${durationText(left)}. هل تريد الانصراف الآن؟`,
         "انصراف")
     : confirmDialog("تأكيد الانصراف", `إجمالي عملك اليوم ${durationText(worked)}.`, "انصراف");
 }
@@ -136,7 +136,7 @@ function requestText(r) {
 function daysWord(n) {
   const v = Math.round(n * 2) / 2;
   if (v === 1) return "يوم واحد";
-  if (v === 2) return "يومين";
+  if (v === 2) return "يومان";
   if (Number.isInteger(v) && v >= 3 && v <= 10) return `${v} أيام`;
   return `${v} يوم`;
 }
@@ -218,7 +218,7 @@ function initBell(slot, api, opts = {}) {
     if ("Notification" in window && Notification.permission === "default") {
       const ask = document.createElement("button");
       ask.className = "bell-enable";
-      ask.textContent = "🔔 فعّل إشعارات المتصفح عشان توصلك وأنت على صفحة ثانية";
+      ask.textContent = "🔔 فعّل إشعارات المتصفح لتصلك وأنت على صفحة أخرى";
       ask.addEventListener("click", async () => { try { await Notification.requestPermission(); } catch {} render(); });
       panel.append(ask);
     }
@@ -227,7 +227,7 @@ function initBell(slot, api, opts = {}) {
     if (!items.length) {
       const li = document.createElement("li");
       li.className = "bell-empty";
-      li.textContent = "ما فيه إشعارات";
+      li.textContent = "لا توجد إشعارات";
       list.append(li);
     }
     for (const n of items) {
@@ -300,7 +300,7 @@ function pickReason(reasons, title = "سبب الخروج") {
       b.className = "reason-btn" + (r.counts_as_work ? " is-work" : "");
       b.innerHTML = "<strong></strong><small></small>";
       b.querySelector("strong").textContent = r.name;
-      b.querySelector("small").textContent = r.counts_as_work ? "مهمة عمل · ما تنخصم" : `حتى ${r.alert_minutes} دقيقة`;
+      b.querySelector("small").textContent = r.counts_as_work ? "مهمة عمل · لا تُخصم" : `حتى ${r.alert_minutes} دقيقة`;
       b.addEventListener("click", () => { picked = r; dlg.close(); });
       grid.append(b);
     }
@@ -325,7 +325,7 @@ function requirePinChange(api, onDone) {
   d.innerHTML = `
     <form class="pin-form" autocomplete="off">
       <h2>غيّر رمزك السري</h2>
-      <p class="muted small">رمزك الحالي مؤقت (آخر 4 أرقام من جوالك أو رمز من الموارد البشرية). اختر رمز تحفظه أنت بس — 4 إلى 8 أرقام، مو من جوالك ولا سهل مثل 1234.</p>
+      <p class="muted small">رمزك الحالي مؤقت (آخر 4 أرقام من جوالك أو رمز من الموارد البشرية). اختر رمزاً تحفظه أنت فقط — من 4 إلى 8 أرقام، ليس من رقم جوالك وليس سهلاً مثل 1234.</p>
       <label class="field"><span>الرمز الحالي</span><input name="cur" type="password" inputmode="numeric" required minlength="4" maxlength="12"></label>
       <label class="field"><span>الرمز الجديد</span><input name="new1" type="password" inputmode="numeric" required minlength="4" maxlength="8" autocomplete="new-password"></label>
       <label class="field"><span>أعد كتابة الرمز الجديد</span><input name="new2" type="password" inputmode="numeric" required minlength="4" maxlength="8" autocomplete="new-password"></label>
@@ -336,7 +336,7 @@ function requirePinChange(api, onDone) {
   f.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     err.hidden = true;
-    if (f.new1.value !== f.new2.value) { err.textContent = "الرمزين الجديدين مو متطابقين"; err.hidden = false; return; }
+    if (f.new1.value !== f.new2.value) { err.textContent = "الرمزان الجديدان غير متطابقين"; err.hidden = false; return; }
     const b = f.querySelector("button"); b.disabled = true;
     try {
       const res = await api("/api/auth/pin", { method: "POST", body: JSON.stringify({ current_pin: f.cur.value, new_pin: f.new1.value }) });

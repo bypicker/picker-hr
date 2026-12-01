@@ -69,7 +69,7 @@
         </div>
         <div class="greeting-actions">
           <a id="admin-link" class="btn btn-ghost" href="/admin" hidden>لوحة الحضور</a>
-          <a id="sup-link" class="btn btn-ghost" href="/supervisor" hidden>لوحة المشرف</a>
+          <a id="sup-link" class="btn btn-ghost" href="/supervisor" hidden>لوحة قائد الفريق</a>
           <button id="logout" class="btn btn-ghost">خروج</button>
         </div>
       </div>
@@ -101,7 +101,7 @@
               <div class="stat-value" id="remaining" dir="ltr">--:--</div>
             </div>
             <div class="stat" id="break-stat">
-              <div class="stat-label">البريك <span id="break-count" class="small"></span></div>
+              <div class="stat-label">الاستراحة <span id="break-count" class="small"></span></div>
               <div class="stat-value" id="break" dir="ltr">00:00</div>
               <div class="stat-sub" id="break-sub"></div>
             </div>
@@ -110,7 +110,7 @@
               <div class="stat-value" id="first-in">—</div>
             </div>
           </div>
-          <p class="note" id="break-note">البريك لا يُحسب من ساعات الدوام.</p>
+          <p class="note" id="break-note">لا تُحتسب الاستراحة من ساعات الدوام.</p>
         </article>
 
         <!-- الأزرار + السجل -->
@@ -141,7 +141,7 @@
             <div class="balance" id="req-balance"></div>
             <p class="muted small" id="req-used"></p>
             <ul class="req-list" id="req-list"></ul>
-            <p class="muted" id="req-empty" hidden>ما عندك طلبات.</p>
+            <p class="muted" id="req-empty" hidden>لا توجد لديك طلبات.</p>
           </article>
         </div>
       </div>
@@ -169,7 +169,7 @@
           <label class="field"><span>من الساعة</span><input type="time" name="from_time"></label>
           <label class="field"><span>إلى الساعة</span><input type="time" name="to_time"></label>
         </div>
-        <p class="muted small">مدة الاستئذان تنقص من ساعات دوامك ذاك اليوم، وإذا كان أول الدوام ما تنحسب متأخر.</p>
+        <p class="muted small">تُخصم مدة الاستئذان من ساعات دوامك في ذلك اليوم، وإذا كان في بداية الدوام فلا تُحتسب متأخراً.</p>
       </div>
       <label class="field"><span>السبب (اختياري)</span><textarea name="reason" rows="2" maxlength="500"></textarea></label>
       <p class="muted small" id="req-summary"></p>

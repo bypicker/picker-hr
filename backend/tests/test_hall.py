@@ -39,10 +39,10 @@ def day(emp_id):
 
 def test_default_reasons_seeded(setup):
     tc, ids, r = setup
-    assert set(r) == {"بريك", "دورة مياه", "صلاة", "استلام مواد", "مهمة من المشرف"}
+    assert set(r) == {"استراحة", "دورة مياه", "صلاة", "استلام مواد", "مهمة من قائد الفريق"}
     lst = tc.get("/api/exit-reasons", headers=auth(tc, "3")).json()
     assert next(x for x in lst if x["name"] == "استلام مواد")["counts_as_work"] is True
-    assert next(x for x in lst if x["is_default"])["name"] == "بريك"
+    assert next(x for x in lst if x["is_default"])["name"] == "استراحة"
 
 
 def test_work_exit_not_deducted_personal_exit_deducted(setup):
@@ -61,7 +61,7 @@ def test_work_exit_not_deducted_personal_exit_deducted(setup):
     assert s["outside_seconds"] == (12 + 30 + 40) * 60
     assert s["exit_count"] == 3
     reasons = [e["reason"] for e in s["events"] if e["action"] == "break_start"]
-    assert reasons == ["دورة مياه", "استلام مواد", "بريك"]
+    assert reasons == ["دورة مياه", "استلام مواد", "استراحة"]
 
 
 def test_odoo_segments_continue_through_work_exit(setup):
@@ -70,7 +70,7 @@ def test_odoo_segments_continue_through_work_exit(setup):
     w = ids["w"]
     with db.connect() as c:
         db.record_punch(c, w, "check_in", at(D, "08:00"))
-        db.record_punch(c, w, "break_start", at(D, "09:00"), reason_id=r["مهمة من المشرف"])
+        db.record_punch(c, w, "break_start", at(D, "09:00"), reason_id=r["مهمة من قائد الفريق"])
         db.record_punch(c, w, "break_end", at(D, "09:20"))
         db.record_punch(c, w, "break_start", at(D, "12:00"))
         db.record_punch(c, w, "break_end", at(D, "13:00"))
@@ -134,7 +134,7 @@ def test_reason_admin(setup):
     tc, ids, r = setup
     hr = auth(tc, "1")
     assert tc.post("/api/admin/exit-reasons", json={"name": "عيادة", "alert_minutes": 45}, headers=hr).status_code == 200
-    assert tc.delete(f"/api/admin/exit-reasons/{r['بريك']}", headers=hr).status_code == 400   # الافتراضي
+    assert tc.delete(f"/api/admin/exit-reasons/{r['استراحة']}", headers=hr).status_code == 400   # الافتراضي
     assert tc.delete(f"/api/admin/exit-reasons/{r['صلاة']}", headers=hr).status_code == 200
     names = [x["name"] for x in tc.get("/api/exit-reasons", headers=auth(tc, "3")).json()]
     assert "عيادة" in names and "صلاة" not in names

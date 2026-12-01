@@ -97,9 +97,9 @@ def test_forced_pin_change(tc):
     assert lg["employee"]["must_change_pin"] is True
     eh = {"Authorization": "Bearer " + lg["token"]}
     bad = lambda new, cur="7391": tc.post("/api/auth/pin", json={"current_pin": cur, "new_pin": new}, headers=eh)  # noqa: E731
-    assert bad("4567").json()["detail"] == "لا تستخدم أرقام من جوالك"
+    assert bad("4567").json()["detail"] == "لا تستخدم أرقاماً من رقم جوالك"
     assert bad("0000").status_code == 422 and bad("12a4").status_code == 422
-    assert bad("7391").json()["detail"] == "اختر رمز مختلف عن الحالي"
+    assert bad("7391").json()["detail"] == "اختر رمزاً مختلفاً عن الرمز الحالي"
     assert bad("9182", cur="0000").status_code == 401
     ok = bad("9182")
     assert ok.status_code == 200 and ok.json()["employee"]["must_change_pin"] is False

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0C527F">
-  <title>بيكر · لوحة المشرف</title>
+  <title>بيكر · لوحة قائد الفريق</title>
   <link rel="icon" href="/static/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,7 +19,7 @@
       <div class="brand">
         <img src="/static/logo.png" alt="بيكر" class="brand-logo">
         <div>
-          <div class="brand-title">لوحة المشرف</div>
+          <div class="brand-title">لوحة قائد الفريق</div>
           <div class="brand-sub" id="sup-clock">Picker HR · Supervisor</div>
         </div>
       </div>
@@ -37,7 +37,7 @@
   <section id="login-view" class="container a-login" hidden>
     <form id="login-form" class="card login-form" autocomplete="off">
       <p class="eyebrow">SUPERVISOR</p>
-      <h1>دخول لوحة المشرف</h1>
+      <h1>الدخول إلى لوحة قائد الفريق</h1>
       <label class="field"><span>الرقم الوظيفي</span><input id="code" inputmode="numeric" required></label>
       <label class="field"><span>الرمز السري (PIN)</span><input id="pin" type="password" inputmode="numeric" minlength="4" required></label>
       <p id="login-error" class="form-error" hidden></p>
@@ -50,15 +50,15 @@
 
     <!-- الأرقام -->
     <div class="sup-tiles">
-      <a class="sup-tile t-out" href="#out-sec"><b id="t-out">0</b><span>برّا الحين</span></a>
-      <a class="sup-tile t-over" href="#out-sec"><b id="t-over">0</b><span>طوّلوا برّا</span></a>
+      <a class="sup-tile t-out" href="#out-sec"><b id="t-out">0</b><span>خارج الصالة حالياً</span></a>
+      <a class="sup-tile t-over" href="#out-sec"><b id="t-over">0</b><span>تجاوزوا الوقت المسموح</span></a>
       <a class="sup-tile t-in" href="#in-sec"><b id="t-in">0</b><span>داخل الصالة</span></a>
-      <a class="sup-tile t-absent" href="#absent-sec"><b id="t-absent">0</b><span>ما سجّلوا حضور</span></a>
+      <a class="sup-tile t-absent" href="#absent-sec"><b id="t-absent">0</b><span>لم يسجّلوا الحضور</span></a>
     </div>
 
     <!-- برّا -->
     <section id="out-sec" class="sup-sec">
-      <div class="sup-sec-head"><h2>برّا الصالة</h2><span class="muted small">اضغط "رجع" أول ما يدخل</span></div>
+      <div class="sup-sec-head"><h2>خارج الصالة</h2><span class="muted small">اضغط "عاد" فور دخوله</span></div>
       <div class="out-grid" id="out-grid"></div>
       <p class="sup-empty" id="out-empty" hidden>كل الموظفين داخل الصالة 👌</p>
     </section>
@@ -71,12 +71,12 @@
       </div>
       <p class="muted small sup-hint">اضغط على الموظف لتسجيل خروجه أو انصرافه.</p>
       <div class="in-grid" id="in-grid"></div>
-      <p class="sup-empty" id="in-empty" hidden>ما فيه أحد داخل الحين.</p>
+      <p class="sup-empty" id="in-empty" hidden>لا يوجد أحد داخل الصالة حالياً.</p>
     </section>
 
     <!-- ما حضروا -->
     <section id="absent-sec" class="sup-sec">
-      <div class="sup-sec-head"><h2>ما سجّلوا حضور اليوم</h2></div>
+      <div class="sup-sec-head"><h2>لم يسجّلوا الحضور اليوم</h2></div>
       <ul class="sup-list" id="absent-list"></ul>
       <p class="sup-empty" id="absent-empty" hidden>الكل سجّل حضوره 👍</p>
     </section>
@@ -90,22 +90,22 @@
           <button class="btn btn-outline btn-sm" id="inq-new" type="button">+ مساءلة</button>
         </div>
       </div>
-      <p class="muted small sup-hint">مخالفات من البصمة ما انفتح لها مساءلة — اضغط "فتح مساءلة" وراجع النص قبل الإرسال.</p>
+      <p class="muted small sup-hint">مخالفات من البصمة لم تُفتح لها مساءلة — اضغط "فتح مساءلة" وراجع النص قبل الإرسال.</p>
       <ul class="sug-list" id="sug-list"></ul>
-      <p class="sup-empty" id="sug-empty" hidden>ما فيه مخالفات في هذا اليوم 👍</p>
+      <p class="sup-empty" id="sug-empty" hidden>لا توجد مخالفات في هذا اليوم 👍</p>
       <div class="sup-sec-head sup-sub"><h2>المساءلات المفتوحة</h2></div>
       <div class="inq-list" id="inq-open"></div>
-      <p class="sup-empty" id="inq-open-empty" hidden>ما فيه مساءلات مفتوحة.</p>
+      <p class="sup-empty" id="inq-open-empty" hidden>لا توجد مساءلات مفتوحة.</p>
     </section>
 
     <div class="sup-two">
       <section class="sup-sec">
         <div class="sup-sec-head"><h2>انصرفوا</h2></div>
         <ul class="sup-list" id="left-list"></ul>
-        <p class="sup-empty" id="left-empty" hidden>ما أحد انصرف للحين.</p>
+        <p class="sup-empty" id="left-empty" hidden>لم ينصرف أحد حتى الآن.</p>
         <div class="sup-sec-head sup-sub"><h2>في إجازة</h2></div>
         <ul class="sup-list" id="leave-list"></ul>
-        <p class="sup-empty" id="leave-empty" hidden>ما أحد في إجازة اليوم.</p>
+        <p class="sup-empty" id="leave-empty" hidden>لا يوجد أحد في إجازة اليوم.</p>
       </section>
       <section class="sup-sec">
         <div class="sup-sec-head"><h2>آخر الحركات</h2></div>
@@ -126,7 +126,7 @@
     <div class="es-stats" id="es-stats"></div>
     <h3 class="es-label" id="es-out-label">سجّل خروجه — اختر السبب</h3>
     <div class="reason-grid" id="es-reasons"></div>
-    <label class="field es-note"><span>ملاحظة (اختياري)</span><input id="es-note" maxlength="300" placeholder="مثال: نسي يبصم"></label>
+    <label class="field es-note"><span>ملاحظة (اختياري)</span><input id="es-note" maxlength="300" placeholder="مثال: نسي تسجيل البصمة"></label>
     <div class="es-actions" id="es-actions"></div>
   </dialog>
 

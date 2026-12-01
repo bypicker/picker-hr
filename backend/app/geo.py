@@ -27,11 +27,11 @@ def distance_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 def check_location(conn, lat: float | None, lng: float | None, accuracy: float | None) -> LocationCheck:
     if lat is None or lng is None:
-        return LocationCheck(False, "لازم تسمح بالوصول للموقع عشان تبصم من الجوال")
+        return LocationCheck(False, "يجب السماح بالوصول إلى الموقع لتسجيل البصمة من الجوال")
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return LocationCheck(False, "إحداثيات غير صحيحة")
     if accuracy is not None and accuracy > config.MAX_GPS_ACCURACY_M:
-        return LocationCheck(False, f"دقة الموقع ضعيفة ({accuracy:.0f} م). فعّل GPS وحاول مرة ثانية")
+        return LocationCheck(False, f"دقة الموقع ضعيفة ({accuracy:.0f} م). فعّل GPS وحاول مرة أخرى")
 
     locations = conn.execute("SELECT * FROM work_locations WHERE active = 1").fetchall()
     if not locations:

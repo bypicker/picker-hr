@@ -76,7 +76,7 @@ $("login-form").addEventListener("submit", async (ev) => {
   try {
     const res = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ code: $("code").value.trim(), pin: $("pin").value }) });
     if (res.employee.role === "supervisor") { store.set(res.token); location.href = "/supervisor"; return; }
-    if (!ADMIN_ROLES.includes(res.employee.role)) throw new Error("لوحة التحكم للمدراء والموارد البشرية فقط");
+    if (!ADMIN_ROLES.includes(res.employee.role)) throw new Error("لوحة التحكم مخصصة للمديرين والموارد البشرية فقط");
     token = res.token; store.set(token);
     $("login-form").reset();
     enter(res.employee);
@@ -93,7 +93,7 @@ $("logout").addEventListener("click", async () => {
 // ---------- الحضور ----------
 const STATUS = {
   working: "على رأس العمل",
-  on_break: "في البريك",
+  on_break: "في الاستراحة",
   left_complete: "انصرف · أكمل",
   left_short: "انصرف قبل الإكمال",
   on_leave: "إجازة",
@@ -113,9 +113,9 @@ const KPIS = [
     test: (e) => e.status === "on_leave" },
   { key: "late",       label: () => "المتأخرون",           value: (t) => t.late, color: "var(--coral)", alert: true,
     test: (e) => e.late_seconds > 0 },
-  { key: "on_break",   label: () => "في البريك الآن",       value: (t) => t.on_break, color: "var(--salmon)",
+  { key: "on_break",   label: () => "في الاستراحة الآن",     value: (t) => t.on_break, color: "var(--salmon)",
     test: (e) => e.status === "on_break" },
-  { key: "break_over", label: () => "تجاوزوا حد البريك",  value: (t) => t.break_over, color: "var(--coral)", alert: true,
+  { key: "break_over", label: () => "تجاوزوا حد الاستراحة",  value: (t) => t.break_over, color: "var(--coral)", alert: true,
     test: (e) => e.break_over_seconds > 0 },
   { key: "left_short", label: () => `انصرفوا قبل ${reqHours()} ساعات`, value: (t) => t.left_short, color: "var(--coral)", alert: true,
     test: (e) => e.status === "left_short" },
@@ -217,8 +217,8 @@ function renderRows() {
     const brk = e.break_over_seconds
       ? el("span", "alert-text", `${hm(e.break_seconds)} (+${durationText(e.break_over_seconds)})`)
       : e.break_seconds ? hm(e.break_seconds) : "—";
-    const brkTd = cell(tr, "البريك", brk, "num" + (e.break_seconds ? "" : " dim"));
-    if (e.exit_count) brkTd.append(el("div", "emp-meta", `${e.exit_count} خروج` + (e.current_exit ? ` · برّا الحين (${e.current_exit.reason})` : "")));
+    const brkTd = cell(tr, "الاستراحة", brk, "num" + (e.break_seconds ? "" : " dim"));
+    if (e.exit_count) brkTd.append(el("div", "emp-meta", `${e.exit_count} خروج` + (e.current_exit ? ` · خارج الصالة حالياً (${e.current_exit.reason})` : "")));
     cell(tr, "الانصراف", e.last_check_out ? fmtTime(new Date(e.last_check_out)) : "—", "num" + (e.last_check_out ? "" : " dim"));
     cell(tr, "البصمة", e.sources.map((s) => (s === "kiosk" ? "جهاز المصنع" : "جوال")).join(" + ") || "—", "src");
     tbody.append(tr);
@@ -246,7 +246,7 @@ setInterval(() => {
   try {
     const h = await fetch("/api/health").then((r) => r.json());
     const msg = h.warning || (h.has_employees ? "" :
-      "سيرفر جديد بدون حسابات: اضبط PICKER_ADMIN_CODE و PICKER_ADMIN_PIN في إعدادات السيرفر ثم أعد تشغيله");
+      "خادم جديد بلا حسابات: اضبط PICKER_ADMIN_CODE و PICKER_ADMIN_PIN في إعدادات الخادم ثم أعد تشغيله");
     $("server-warning").textContent = msg;
     $("server-warning").hidden = !msg;
   } catch {}

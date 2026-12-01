@@ -319,7 +319,7 @@ def _pin_diagnosis(raw: str) -> str:
     bad = [ch for ch in clean if not ("0" <= ch <= "9")]
     if bad:
         kinds = "حروف" if any(ch.isalpha() for ch in bad) else "رموز"
-        return f"فيه {len(bad)} {kinds} غير الأرقام"
+        return f"يحتوي على {len(bad)} {kinds} غير رقمية"
     if not 4 <= len(clean) <= 12:
         return f"طوله {len(clean)} أرقام"
     return ""
@@ -338,14 +338,14 @@ def _bootstrap_admin(conn) -> None:
     if conn.execute("SELECT 1 FROM employees").fetchone() and not config.BOOTSTRAP_RESET:
         return
     if not code or not pin:
-        BOOTSTRAP_ERROR = "ناقص PICKER_ADMIN_CODE أو PICKER_ADMIN_PIN في إعدادات السيرفر"
+        BOOTSTRAP_ERROR = "المتغير PICKER_ADMIN_CODE أو PICKER_ADMIN_PIN غير موجود في إعدادات الخادم"
         return
     if not pin.isascii() or not pin.isdigit() or not 4 <= len(pin) <= 12:
-        BOOTSTRAP_ERROR = (f"PICKER_ADMIN_PIN لازم يكون أرقام فقط (من 4 إلى 12 رقم) — "
-                           f"{_pin_diagnosis(config.BOOTSTRAP_PIN)}. عدّله في إعدادات السيرفر")
+        BOOTSTRAP_ERROR = (f"يجب أن يكون PICKER_ADMIN_PIN أرقاماً فقط (من 4 إلى 12 رقماً) — "
+                           f"{_pin_diagnosis(config.BOOTSTRAP_PIN)}. عدّله في إعدادات الخادم")
         return
     if not code.isascii() or not code.isdigit():
-        BOOTSTRAP_ERROR = "PICKER_ADMIN_CODE لازم يكون أرقام فقط — عدّله في إعدادات السيرفر"
+        BOOTSTRAP_ERROR = "يجب أن يكون PICKER_ADMIN_CODE أرقاماً فقط — عدّله في إعدادات الخادم"
         return
     name = (config.BOOTSTRAP_NAME or "").strip() or "الموارد البشرية"
     existing = conn.execute("SELECT id FROM employees WHERE code = ?", (code,)).fetchone()
@@ -355,7 +355,7 @@ def _bootstrap_admin(conn) -> None:
     else:
         create_employee(conn, code, name, pin, role="hr", scope="all", department="الموارد البشرية")
     if config.BOOTSTRAP_RESET:
-        BOOTSTRAP_ERROR = "تم ضبط حساب المدير من PICKER_ADMIN_RESET — احذف هذا المتغير بعد ما تدخل"
+        BOOTSTRAP_ERROR = "تم ضبط حساب المدير من PICKER_ADMIN_RESET — احذف هذا المتغير بعد تسجيل الدخول"
 
 
 def init_db() -> None:
@@ -371,13 +371,16 @@ def init_db() -> None:
         if not conn.execute("SELECT 1 FROM exit_reasons").fetchone():
             conn.executemany(
                 "INSERT INTO exit_reasons (name, alert_minutes, counts_as_work, is_default, sort) VALUES (?,?,?,?,?)",
-                [("بريك", 60, 0, 1, 1), ("دورة مياه", 10, 0, 0, 2), ("صلاة", 15, 0, 0, 3),
-                 ("استلام مواد", 15, 1, 0, 4), ("مهمة من المشرف", 30, 1, 0, 5)])
+                [("استراحة", 60, 0, 1, 1), ("دورة مياه", 10, 0, 0, 2), ("صلاة", 15, 0, 0, 3),
+                 ("استلام مواد", 15, 1, 0, 4), ("مهمة من قائد الفريق", 30, 1, 0, 5)])
         _bootstrap_admin(conn)
         if not conn.execute("SELECT 1 FROM violation_rules").fetchone():
             from .violations_seed import RULES
             conn.executemany("INSERT INTO violation_rules (grp, text, p1, p2, p3, p4, auto_key, sort) VALUES (?,?,?,?,?,?,?,?)",
                              [(*r, i) for i, r in enumerate(RULES, 1)])
+        # قواعد قديمة: أسماء الأسباب الافتراضية بالعامية ← الفصحى (فقط لو ما تغيّرت)
+        conn.execute("UPDATE exit_reasons SET name = 'استراحة' WHERE name = 'بريك'")
+        conn.execute("UPDATE exit_reasons SET name = 'مهمة من قائد الفريق' WHERE name = 'مهمة من المشرف'")
         if not conn.execute("SELECT 1 FROM shifts").fetchone():
             conn.execute("INSERT INTO shifts (name, start_time, grace_minutes, is_default) VALUES (?,?,?,1)",
                          ("الدوام الرئيسي", config.SHIFT_START, config.LATE_GRACE_MINUTES))
@@ -445,12 +448,12 @@ def pin_problem(emp, new_pin: str) -> str | None:
     """قواعد الرمز الجديد اللي يختاره الموظف."""
     new_pin = ascii_digits(new_pin)
     if not new_pin.isascii() or not new_pin.isdigit() or not 4 <= len(new_pin) <= 8:
-        return "الرمز من 4 إلى 8 أرقام"
+        return "يجب أن يتكون الرمز من 4 إلى 8 أرقام"
     if new_pin in WEAK_PINS or len(set(new_pin)) == 1:
-        return "الرمز سهل التخمين — اختر غيره"
+        return "الرمز سهل التخمين — اختر رمزاً آخر"
     mobile = "".join(ch for ch in (emp["mobile"] or "") if ch.isdigit())
     if mobile and new_pin in mobile:
-        return "لا تستخدم أرقام من جوالك"
+        return "لا تستخدم أرقاماً من رقم جوالك"
     if new_pin == emp["code"]:
         return "لا تستخدم رقمك الوظيفي"
     return None

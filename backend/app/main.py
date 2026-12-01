@@ -132,7 +132,7 @@ def change_pin(body: PinChangeIn, request: Request, authorization: str = Header(
                emp=Depends(current_session)):
     """الموظف يغيّر رمزه (إجباري أول مرة بعد الاستيراد أو بعد ما تعيّنه الموارد البشرية)."""
     if emp["session_device_id"] is not None:
-        raise HTTPException(403, "غيّر رمزك من جوالك، مو من جهاز البصمة")
+        raise HTTPException(403, "غيّر رمزك من جوالك، لا من جهاز البصمة")
     with db.connect() as conn:
         _verify(conn, LoginIn(code=emp["code"], pin=body.current_pin),
                 ("ip", request.client.host if request.client else "?"), 20)
@@ -141,7 +141,7 @@ def change_pin(body: PinChangeIn, request: Request, authorization: str = Header(
         if problem:
             raise HTTPException(422, problem)
         if body.new_pin == body.current_pin:
-            raise HTTPException(422, "اختر رمز مختلف عن الحالي")
+            raise HTTPException(422, "اختر رمزاً مختلفاً عن الرمز الحالي")
         conn.execute("BEGIN IMMEDIATE")
         try:
             db.set_pin(conn, emp["id"], body.new_pin)   # يطلع من كل الأجهزة
@@ -203,7 +203,7 @@ def punch(body: PunchIn, background: BackgroundTasks, emp=Depends(current_sessio
             source, meta = "kiosk", {"device_id": device_id, "location_id": device["location_id"]}
         else:
             if not emp["allow_mobile"]:
-                raise HTTPException(403, "البصمة لك من جهاز المصنع فقط")
+                raise HTTPException(403, "تسجيل بصمتك متاح من جهاز المصنع فقط")
             check = geo.check_location(conn, body.lat, body.lng, body.accuracy)
             if not check.ok:
                 raise HTTPException(403, check.message)
@@ -239,7 +239,7 @@ def _month_arg(month: str | None) -> tuple[int, int]:
         date(y, m, 1)
         return y, m
     except ValueError:
-        raise HTTPException(422, "صيغة الشهر YYYY-MM")
+        raise HTTPException(422, "يجب أن تكون صيغة الشهر YYYY-MM")
 
 
 @app.get("/api/admin/monthly")
@@ -278,7 +278,7 @@ def health():
         out = {"ok": True, "odoo_enabled": odoo_sync.enabled(conn),
                "has_employees": conn.execute("SELECT 1 FROM employees").fetchone() is not None}
     if config.EPHEMERAL_DISK:
-        out["warning"] = "قاعدة البيانات على قرص مؤقت — اربط Volume وإلا البيانات تضيع مع كل تحديث"
+        out["warning"] = "قاعدة البيانات على قرص مؤقت — اربط وحدة تخزين دائمة (Volume) وإلا ستُفقد البيانات مع كل تحديث"
     elif db.BOOTSTRAP_ERROR:
         out["warning"] = db.BOOTSTRAP_ERROR
     return out

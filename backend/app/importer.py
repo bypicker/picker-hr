@@ -60,12 +60,12 @@ def _date(v) -> tuple[date | None, str | None]:
     if isinstance(v, datetime):
         v = v.date()
     if isinstance(v, date):
-        return (v, None) if v.year > 1900 else (None, "تاريخ المباشرة هجري — تجاهلناه")
+        return (v, None) if v.year > 1900 else (None, "تاريخ المباشرة هجري — تم تجاهله")
     try:
         d = date.fromisoformat(str(v).strip()[:10])
     except ValueError:
         return None, f"تاريخ المباشرة غير مفهوم ({v})"
-    return (d, None) if d.year > 1900 else (None, "تاريخ المباشرة هجري — تجاهلناه")
+    return (d, None) if d.year > 1900 else (None, "تاريخ المباشرة هجري — تم تجاهله")
 
 
 def _digits(v) -> str:
@@ -87,7 +87,7 @@ def parse_workbook(data: bytes) -> list[dict]:
     try:
         wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception as exc:
-        raise HTTPException(422, "الملف مو Excel صالح (xlsx)") from exc
+        raise HTTPException(422, "الملف ليس ملف Excel صالحاً (xlsx)") from exc
     out: list[dict] = []
     for ws in wb.worksheets:
         rows = ws.iter_rows(values_only=True)
@@ -125,7 +125,7 @@ def parse_workbook(data: bytes) -> list[dict]:
                 "active": not inactive, "warnings": [w for w in [hire_warn] if w],
             })
     if not out:
-        raise HTTPException(422, "ما لقينا عمود \"الرقم الوظيفي\" في أي ورقة")
+        raise HTTPException(422, "لم يُعثر على عمود \"الرقم الوظيفي\" في أي ورقة")
     return out
 
 
@@ -137,16 +137,16 @@ def _plan(conn, rows: list[dict], include_inactive: bool, me=None) -> list[dict]
         if not r["code"]:
             r["errors"].append(f"الرقم الوظيفي غير صالح ({r['raw_code']})")
         if not r["name"]:
-            r["errors"].append("الاسم فاضي")
+            r["errors"].append("الاسم فارغ")
         if r["code"] in seen:
             r["errors"].append("الرقم الوظيفي مكرر في الملف")
         seen[r["code"]] = 1
         existing = conn.execute("SELECT id, role FROM employees WHERE code = ?", (r["code"],)).fetchone() if r["code"] else None
         r["existing_id"] = existing["id"] if existing else None
         if existing and me is not None and existing["id"] == me["id"] and not r["active"]:
-            r["errors"].append("هذا رقمك أنت — الملف يأرشف حسابك، فتجاهلناه")
+            r["errors"].append("هذا رقمك الوظيفي — الملف سيؤرشف حسابك، لذا تم تجاهله")
         if existing and me is not None and existing["role"] == "hr" and me["role"] != "hr":
-            r["errors"].append("حساب مدير الموارد البشرية يعدّله المدير فقط")
+            r["errors"].append("حساب مدير الموارد البشرية لا يعدّله إلا مدير الموارد البشرية")
         if r["errors"]:
             r["action"] = "error"
         elif not r["active"] and not include_inactive:
@@ -156,7 +156,7 @@ def _plan(conn, rows: list[dict], include_inactive: bool, me=None) -> list[dict]
         if r["action"] == "create":
             r["pin_source"] = "mobile" if r["mobile"] and len(r["mobile"]) >= 4 else "random"
             if r["pin_source"] == "random":
-                r["warnings"].append("بدون جوال — بنعطيه رمز عشوائي")
+                r["warnings"].append("بدون رقم جوال — سيُمنح رمزاً عشوائياً")
     return rows
 
 
@@ -172,7 +172,7 @@ async def import_employees(request: Request, dry_run: bool = Query(default=True)
     if not data:
         raise HTTPException(422, "ارفع ملف Excel")
     if len(data) > MAX_BYTES:
-        raise HTTPException(413, "الملف أكبر من 5 ميجا")
+        raise HTTPException(413, "حجم الملف يتجاوز 5 ميجابايت")
     rows = parse_workbook(data)
     with db.connect() as conn:
         rows = _plan(conn, rows, include_inactive, me)
@@ -209,7 +209,7 @@ async def import_employees(request: Request, dry_run: bool = Query(default=True)
                     eid = r["existing_id"]
                     cur = conn.execute("SELECT * FROM employees WHERE id = ?", (eid,)).fetchone()
                     if cur["role"] == "hr" and me["role"] != "hr":
-                        raise HTTPException(403, "حساب مدير الموارد البشرية يعدّله المدير فقط")
+                        raise HTTPException(403, "حساب مدير الموارد البشرية لا يعدّله إلا مدير الموارد البشرية")
                     conn.execute(
                         "UPDATE employees SET name = ?, job_title = COALESCE(?, job_title),"
                         " department = COALESCE(?, department), email = COALESCE(?, email),"
@@ -224,7 +224,7 @@ async def import_employees(request: Request, dry_run: bool = Query(default=True)
             except (odoo_sync.OdooError, HTTPException) as exc:
                 conn.execute("ROLLBACK")
                 r["action"] = "error"
-                r["errors"].append(f"أودو رفض: {exc}" if isinstance(exc, odoo_sync.OdooError) else exc.detail)
+                r["errors"].append(f"رفض أودو: {exc}" if isinstance(exc, odoo_sync.OdooError) else exc.detail)
             except Exception:
                 conn.execute("ROLLBACK")
                 raise

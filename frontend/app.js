@@ -29,13 +29,13 @@ function accept(payload) {
 function getPosition() {
   return new Promise((resolve, reject) => {
     if (!("geolocation" in navigator)) return reject(new Error("المتصفح لا يدعم تحديد الموقع"));
-    if (!window.isSecureContext) return reject(new Error("تحديد الموقع يحتاج اتصال آمن (https)"));
+    if (!window.isSecureContext) return reject(new Error("يتطلب تحديد الموقع اتصالاً آمناً (https)"));
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
       (err) => reject(new Error({
-        1: "رفضت إذن الموقع — فعّله من إعدادات المتصفح عشان تقدر تبصم",
-        2: "تعذّر تحديد موقعك — تأكد إن GPS شغّال",
-        3: "استغرق تحديد الموقع وقت طويل — حاول مرة ثانية",
+        1: "رفضت إذن الموقع — فعّله من إعدادات المتصفح لتتمكن من تسجيل البصمة",
+        2: "تعذّر تحديد موقعك — تأكد من تشغيل GPS",
+        3: "استغرق تحديد الموقع وقتاً طويلاً — حاول مرة أخرى",
       }[err.code] || "تعذّر تحديد موقعك")),
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     );
@@ -66,7 +66,7 @@ function render() {
   const finished = data.state === "off" && data.events.length > 0;
   pill.className = "pill " + (finished ? "done" : data.state);
   pill.textContent = finished ? "انصرفت"
-    : data.current_exit ? `برّا · ${data.current_exit.reason}` : STATE_UI[data.state];
+    : data.current_exit ? `خارج الصالة · ${data.current_exit.reason}` : STATE_UI[data.state];
   if (data.current_exit && data.current_exit.counts_as_work) pill.className = "pill working";
   $("hero").classList.toggle("is-break", data.state === "on_break" && !(data.current_exit && data.current_exit.counts_as_work));
   $("state-since").textContent =
@@ -77,10 +77,10 @@ function render() {
   const notice = $("day-notice");
   const perms = (day.permissions || []).map((p) => `${p.from}–${p.to}`).join("، ");
   notice.textContent =
-    day.leave ? `عندك ${day.leave} اليوم — أي ساعات عمل تنحسب إضافي.`
-    : day.holiday ? `اليوم عطلة رسمية (${day.holiday}) — أي ساعات عمل تنحسب إضافي.`
-    : day.workday === false ? "اليوم عطلة أسبوعية — أي ساعات عمل تنحسب إضافي."
-    : perms ? `عندك استئذان معتمد ${perms} — المطلوب اليوم ${durationText(data.required_seconds)}.`
+    day.leave ? `لديك ${day.leave} اليوم — أي ساعات عمل تُحتسب عملاً إضافياً.`
+    : day.holiday ? `اليوم عطلة رسمية (${day.holiday}) — أي ساعات عمل تُحتسب عملاً إضافياً.`
+    : day.workday === false ? "اليوم عطلة أسبوعية — أي ساعات عمل تُحتسب عملاً إضافياً."
+    : perms ? `لديك استئذان معتمد ${perms} — المطلوب اليوم ${durationText(data.required_seconds)}.`
     : "";
   notice.hidden = !notice.textContent;
 
@@ -93,7 +93,7 @@ function renderActions() {
   const box = $("actions");
   box.replaceChildren();
   if (!data.employee.allow_mobile) {
-    $("action-hint").textContent = "البصمة لك من جهاز المصنع فقط. تقدر تتابع ساعاتك من هنا.";
+    $("action-hint").textContent = "تسجيل بصمتك متاح من جهاز المصنع فقط. يمكنك متابعة ساعاتك من هنا.";
     return;
   }
   const order = orderedActions(data);
@@ -108,13 +108,13 @@ function renderActions() {
   });
   const { breakLeft } = liveValues(data, receivedAt);
   $("action-hint").textContent = {
-    off: data.events.length ? "يمكنك تسجيل حضور جديد إذا رجعت للعمل اليوم." : "ابدأ يومك بتسجيل الحضور. لازم تكون داخل موقع العمل.",
+    off: data.events.length ? "يمكنك تسجيل حضور جديد إذا عدت إلى العمل اليوم." : "ابدأ يومك بتسجيل الحضور. يجب أن تكون داخل موقع العمل.",
     working: data.completed ? "أكملت ساعات الدوام المطلوبة 👏"
-      : breakLeft <= 0 ? "استنفدت ساعة البريك لهذا اليوم."
-      : `باقي لك ${durationText(breakLeft)} بريك اليوم.`,
+      : breakLeft <= 0 ? "استنفدت ساعة الاستراحة لهذا اليوم."
+      : `تبقّى لك ${durationText(breakLeft)} من الاستراحة اليوم.`,
     on_break: data.current_exit && data.current_exit.counts_as_work
-      ? `طالع لـ"${data.current_exit.reason}" · وقتها ينحسب عمل. سجّل رجوعك أول ما ترجع.`
-      : "سجّل الرجوع من البريك ليستأنف العداد.",
+      ? `خارج الصالة لـ"${data.current_exit.reason}" · يُحتسب الوقت عملاً. سجّل عودتك فور رجوعك.`
+      : "سجّل العودة من الاستراحة ليُستأنف العداد.",
   }[data.state];
 }
 
@@ -140,7 +140,7 @@ function renderTimeline() {
     if (ev.action === "break_end" && i > 0 && data.events[i - 1].action === "break_start") {
       const m = document.createElement("div");
       m.className = "t-meta";
-      m.textContent = `مدة البريك ${durationText((new Date(ev.ts) - new Date(data.events[i - 1].ts)) / 1000)}`;
+      m.textContent = `مدة الاستراحة ${durationText((new Date(ev.ts) - new Date(data.events[i - 1].ts)) / 1000)}`;
       meta.append(m);
     }
     const time = document.createElement("span");
@@ -167,13 +167,13 @@ function tick() {
   $("break-stat").classList.toggle("is-over", over);
   $("break-stat").classList.toggle("is-live", data.state === "on_break" && !over);
   $("break-sub").textContent = over ? `تجاوز ${durationText(-breakLeft)}`
-    : data.state === "on_break" ? "متبقي من البريك"
+    : data.state === "on_break" ? "المتبقي من الاستراحة"
     : `من ${hm(data.break_limit_seconds)}`;
   const note = $("break-note");
   note.classList.toggle("is-alert", over);
   note.textContent = over
-    ? `تجاوزت الحد المسموح للبريك (${durationText(data.break_limit_seconds)}) بـ ${durationText(-breakLeft)}.`
-    : "البريك لا يُحسب من ساعات الدوام. الحد الأقصى ساعة في اليوم.";
+    ? `تجاوزت الحد المسموح للاستراحة (${durationText(data.break_limit_seconds)}) بـ ${durationText(-breakLeft)}.`
+    : "لا تُحتسب الاستراحة من ساعات الدوام. الحد الأقصى ساعة في اليوم.";
 
   const extra = worked - req;
   $("remaining").parentElement.classList.toggle("is-done", extra >= 0);
@@ -198,11 +198,11 @@ async function onAction(action) {
     reason = await pickReason(data.exit_reasons || [], "سبب الخروج");
     if (!reason) return;
   }
-  busy = true; busyLabel = "جاري تحديد موقعك…";
+  busy = true; busyLabel = "جارٍ تحديد موقعك…";
   renderActions();
   try {
     const pos = await getPosition();
-    busyLabel = "جاري التسجيل…"; renderActions();
+    busyLabel = "جارٍ التسجيل…"; renderActions();
     const payload = await api("/api/attendance/punch", { method: "POST", body: JSON.stringify({ action, ...pos, reason_id: reason?.id ?? null }) });
     const ev = payload.events[payload.events.length - 1];
     accept(payload);
@@ -265,7 +265,7 @@ async function loadMyInquiries() {
           go.disabled = true;
           try {
             await api(`/api/my/inquiries/${q.id}/reply`, { method: "POST", body: JSON.stringify({ reply: ta.value.trim() }) });
-            toast("وصل ردك"); loadMyInquiries();
+            toast("تم إرسال ردك"); loadMyInquiries();
           } catch (err) { toast(err.message, true); go.disabled = false; }
         });
         item.append(f);
@@ -367,9 +367,9 @@ async function previewLeave() {
     if (seq !== previewSeq) return;  // رد قديم
     const el2 = $("req-summary");
     el2.classList.remove("is-alert");
-    if (!p.days) { el2.textContent = "الفترة كلها أيام عطلة — ما تحتاج إجازة"; el2.classList.add("is-alert"); return; }
+    if (!p.days) { el2.textContent = "الفترة كلها أيام عطلة — لا حاجة إلى إجازة"; el2.classList.add("is-alert"); return; }
     const counted = p.count_mode === "workdays" && p.days !== p.calendar_days
-      ? `${daysWord(p.days)} دوام (من أصل ${daysWord(p.calendar_days)} — العطل ما تنحسب)` : daysWord(p.days);
+      ? `${daysWord(p.days)} دوام (من أصل ${daysWord(p.calendar_days)} — لا تُحتسب العطل)` : daysWord(p.days);
     let txt = `المدة: ${counted}`;
     if (p.years) {
       const bad = p.years.find((y) => y.after < 0);

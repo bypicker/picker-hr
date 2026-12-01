@@ -31,7 +31,7 @@ def _odoo(fn):
     try:
         return fn()
     except odoo_sync.OdooError as exc:
-        raise HTTPException(502, f"أودو رفض الحفظ: {exc}")
+        raise HTTPException(502, f"رفض أودو الحفظ: {exc}")
 
 
 def _update(conn, table: str, item_id: int, values: dict) -> None:
@@ -315,9 +315,9 @@ class AdjustmentIn(BaseModel):
 @router.post("/employees/{employee_id}/adjustments")
 def add_adjustment(employee_id: int, body: AdjustmentIn, me=Depends(require_hr)):
     if body.days == 0:
-        raise HTTPException(422, "عدد الأيام لا يكون صفر")
+        raise HTTPException(422, "لا يمكن أن يكون عدد الأيام صفراً")
     if body.days * 2 != int(body.days * 2):
-        raise HTTPException(422, "عدد الأيام بالأيام الكاملة أو أنصاف الأيام")
+        raise HTTPException(422, "يجب أن يكون عدد الأيام أياماً كاملة أو أنصاف أيام")
     with db.connect() as conn:
         _get(conn, "employees", employee_id)
         conn.execute("INSERT INTO leave_adjustments (employee_id, year, days, note, created_by, created_at)"
@@ -331,9 +331,9 @@ def _guard_roles(me, body: "EmployeeIn", current=None) -> None:
     if me["role"] == "hr":
         return
     if body.role == "hr":
-        raise HTTPException(403, "صلاحية مدير الموارد البشرية يعطيها المدير فقط")
+        raise HTTPException(403, "صلاحية مدير الموارد البشرية يمنحها مدير الموارد البشرية فقط")
     if current is not None and current["role"] == "hr":
-        raise HTTPException(403, "حساب مدير الموارد البشرية يعدّله المدير فقط")
+        raise HTTPException(403, "حساب مدير الموارد البشرية لا يعدّله إلا مدير الموارد البشرية")
 
 
 @router.post("/employees")
@@ -433,7 +433,7 @@ def odoo_test(body: OdooIn):
     with db.connect() as conn:
         s = _odoo_values(conn, body)
     if not all(s.values()):
-        raise HTTPException(422, "عبّ الرابط وقاعدة البيانات والمستخدم ومفتاح الـ API")
+        raise HTTPException(422, "أدخل الرابط وقاعدة البيانات واسم المستخدم ومفتاح الـ API")
     try:
         with db.connect() as conn:
             return odoo_sync.test_connection(conn, s)
@@ -446,12 +446,12 @@ def odoo_save(body: OdooIn):
     with db.connect() as conn:
         s = _odoo_values(conn, body)
         if any(s.values()) and not all(s.values()):
-            raise HTTPException(422, "عبّ الرابط وقاعدة البيانات والمستخدم ومفتاح الـ API")
+            raise HTTPException(422, "أدخل الرابط وقاعدة البيانات واسم المستخدم ومفتاح الـ API")
         if all(s.values()):
             try:
                 odoo_sync.test_connection(conn, s)
             except odoo_sync.OdooError as exc:
-                raise HTTPException(502, f"ما حفظنا — {exc}")
+                raise HTTPException(502, f"لم يتم الحفظ — {exc}")
         for k in ("url", "db", "user", "api_key"):
             db.set_setting(conn, f"odoo_{k}", s[k])
         return odoo_sync.status(conn)

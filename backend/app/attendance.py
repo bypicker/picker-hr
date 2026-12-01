@@ -33,8 +33,8 @@ TRANSITIONS: dict[str, dict[str, str]] = {
 
 ACTION_LABELS = {
     CHECK_IN: "تسجيل حضور",
-    BREAK_START: "بدء البريك",
-    BREAK_END: "رجوع من البريك",
+    BREAK_START: "بدء الاستراحة",
+    BREAK_END: "العودة من الاستراحة",
     CHECK_OUT: "انصراف",
 }
 
@@ -145,7 +145,7 @@ def summarize(day_events: list[Event], now: datetime, required_seconds: int,
     if state == ON_BREAK and exits:
         ev = exits[-1][0]
         current_since = ev.ts
-        current_exit = {"reason_id": ev.reason_id, "reason": ev.reason_name or "بريك",
+        current_exit = {"reason_id": ev.reason_id, "reason": ev.reason_name or "استراحة",
                         "counts_as_work": ev.counts_as_work, "since": ev.ts}
     elif state == WORKING:
         # بداية آخر فترة دوام متصلة (أول حضور أو آخر رجوع)

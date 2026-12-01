@@ -16,8 +16,8 @@ window.refreshInqBadge = refreshInqBadge;
 
 views.inquiries = async function loadInquiries() {
   $("inq-note").textContent = me.role === "hr"
-    ? "أنت تقرر: حفظ، تنبيه، إنذار، أو خصم. الموظف يرد أول من جواله."
-    : "القرار لمدير الموارد البشرية. تقدر تفتح مساءلة وتتابعها هنا.";
+    ? "أنت صاحب القرار: حفظ، أو تنبيه، أو إنذار، أو خصم. يرد الموظف أولاً من جواله."
+    : "القرار لمدير الموارد البشرية. يمكنك فتح مساءلة ومتابعتها هنا.";
   if (!$("inq-day").value) $("inq-day").value = new Date().toLocaleDateString("en-CA", { timeZone: TZ });
   $("inq-day").max = new Date().toLocaleDateString("en-CA", { timeZone: TZ });
   try {

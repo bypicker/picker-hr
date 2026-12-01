@@ -87,10 +87,10 @@ def _validate(conn, employee_id: int, body: RequestIn, today: date, cal: LeaveCa
             " AND status IN ('pending','approved') AND start_date <= ? AND end_date >= ?",
             (employee_id, end.isoformat(), body.start_date.isoformat())).fetchone()
         if clash:
-            raise HTTPException(409, "عندك طلب إجازة آخر يتداخل مع هذه الفترة")
+            raise HTTPException(409, "لديك طلب إجازة آخر يتداخل مع هذه الفترة")
         by_year = cal.days_by_year(body.start_date, end)
         if not by_year:
-            raise HTTPException(422, "الفترة كلها أيام عطلة — ما تحتاج إجازة")
+            raise HTTPException(422, "الفترة كلها أيام عطلة — لا حاجة إلى إجازة")
         if body.leave_type == "annual":
             emp = conn.execute("SELECT * FROM employees WHERE id = ?", (employee_id,)).fetchone()
             for year, n in by_year.items():
@@ -107,7 +107,7 @@ def _validate(conn, employee_id: int, body: RequestIn, today: date, cal: LeaveCa
         raise HTTPException(422, "حدد وقت بداية ونهاية الاستئذان")
     mins = minutes_between(body.from_time, body.to_time)
     if mins < 15:
-        raise HTTPException(422, "وقت النهاية لازم يكون بعد البداية بربع ساعة على الأقل")
+        raise HTTPException(422, "يجب أن يكون وقت النهاية بعد البداية بربع ساعة على الأقل")
     if mins > 8 * 60:
         raise HTTPException(422, "الاستئذان أكثر من 8 ساعات — قدّم طلب إجازة بدلاً منه")
     if body.start_date < today - timedelta(days=BACKDATE_PERMISSION_DAYS):
@@ -117,9 +117,9 @@ def _validate(conn, employee_id: int, body: RequestIn, today: date, cal: LeaveCa
         "SELECT * FROM leave_requests WHERE employee_id = ? AND status IN ('pending','approved')"
         " AND start_date <= ? AND end_date >= ?", (employee_id, d, d)):
         if r["kind"] == "leave":
-            raise HTTPException(409, "عندك إجازة في هذا اليوم")
+            raise HTTPException(409, "لديك إجازة في هذا اليوم")
         if r["from_time"] < body.to_time and body.from_time < r["to_time"]:
-            raise HTTPException(409, "عندك استئذان آخر يتداخل مع هذا الوقت")
+            raise HTTPException(409, "لديك استئذان آخر يتداخل مع هذا الوقت")
     return {"kind": "permission", "leave_type": "permission", "start_date": d, "end_date": d,
             "from_time": body.from_time, "to_time": body.to_time}
 
@@ -151,7 +151,7 @@ def _notify_requests_enabled(conn) -> bool:
 
 def _no_kiosk(emp):
     if emp["session_device_id"] is not None:
-        raise HTTPException(403, "الطلبات من صفحة الموظف وليس من جهاز المصنع")
+        raise HTTPException(403, "تُقدَّم الطلبات من صفحة الموظف وليس من جهاز المصنع")
 
 
 # ---------- الموظف ----------
@@ -297,7 +297,7 @@ def admin_create(body: AdminRequestIn, me=Depends(require_hr)):
         if not conn.execute("SELECT 1 FROM employees WHERE id = ?", (body.employee_id,)).fetchone():
             raise HTTPException(404, "الموظف غير موجود")
         if body.employee_id == me["id"] and not approver:
-            raise HTTPException(403, "قدّم طلبك من صفحتك، ويعتمده المدير")
+            raise HTTPException(403, "قدّم طلبك من صفحتك ليعتمده المدير")
         cal = LeaveCalendar(conn)
         values = _validate(conn, body.employee_id, body, db.local_date(db.utcnow()), cal)
         rid = _insert(conn, body.employee_id, values, body.reason, approved_by=me["id"] if approver else None)

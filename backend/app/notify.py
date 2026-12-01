@@ -157,8 +157,8 @@ def run_checks(now: datetime | None = None) -> dict:
                     has_today = conn.execute("SELECT 1 FROM attendance_events WHERE employee_id = ? AND work_date = ?",
                                              (emp["id"], today.isoformat())).fetchone()
                     if alert_at <= now < start + timedelta(hours=12) and not has_today and state == "off":
-                        if notify(conn, emp["id"], "absent", "ما سجلت حضورك اليوم",
-                                  f"دوامك يبدأ {shift['start_time']}. إذا عندك ظرف، قدّم طلب إجازة أو استئذان.",
+                        if notify(conn, emp["id"], "absent", "لم تسجّل حضورك اليوم",
+                                  f"يبدأ دوامك الساعة {shift['start_time']}. إذا كان لديك ظرف، فقدّم طلب إجازة أو استئذان.",
                                   "/", f"absent:{emp['id']}:{today}"):
                             stats["absent"] += 1
                         for mgr in managers_of(conn, emp):
@@ -173,8 +173,8 @@ def run_checks(now: datetime | None = None) -> dict:
 
             # 2) تجاوز البريك
             if n["break_over"] and state == "on_break" and s["break_over_seconds"] > 0:
-                if notify(conn, emp["id"], "break_over", "تجاوزت الحد المسموح للبريك",
-                          f"الحد {_fmt(rules['break_limit_seconds'] // 60)} في اليوم. سجّل الرجوع من البريك.",
+                if notify(conn, emp["id"], "break_over", "تجاوزت الحد المسموح للاستراحة",
+                          f"الحد المسموح {_fmt(rules['break_limit_seconds'] // 60)} في اليوم. سجّل العودة من الاستراحة.",
                           "/", f"break_over:{emp['id']}:{last.work_date}"):
                     stats["break_over"] += 1
 
@@ -184,8 +184,8 @@ def run_checks(now: datetime | None = None) -> dict:
                     + timedelta(hours=n["forgot_after_hours"])
                 if now >= limit:
                     if notify(conn, emp["id"], "forgot_checkout", "نسيت تسجيل الانصراف؟",
-                              f"حضورك من {s['first_check_in'].astimezone(config.TIMEZONE):%H:%M} وما زلت مسجّل داخل الدوام."
-                              " إذا انصرفت، سجّل الانصراف أو بلّغ مديرك لتصحيح الوقت.",
+                              f"سجّلت حضورك الساعة {s['first_check_in'].astimezone(config.TIMEZONE):%H:%M} وما زلت مسجّلاً داخل الدوام."
+                              " إذا كنت قد انصرفت، فسجّل الانصراف أو أبلغ مديرك لتصحيح الوقت.",
                               "/", f"forgot:{emp['id']}:{last.work_date}"):
                         stats["forgot_checkout"] += 1
 
@@ -197,22 +197,22 @@ def run_checks(now: datetime | None = None) -> dict:
             if emp_row is None:
                 continue
             key = f"exit_overdue:{x['event_id']}"
-            if notify(conn, x["employee_id"], "exit_overdue", f"طوّلت برّا الصالة ({x['reason']})",
-                      f"صار لك {_fmt(x['minutes'])} والمسموح {_fmt(x['alert_minutes'])}. سجّل رجوعك أول ما ترجع.",
+            if notify(conn, x["employee_id"], "exit_overdue", f"تجاوزت الوقت المسموح خارج الصالة ({x['reason']})",
+                      f"مضى على خروجك {_fmt(x['minutes'])} والمسموح {_fmt(x['alert_minutes'])}. سجّل عودتك فور رجوعك.",
                       "/", key):
                 stats["exit_overdue"] = stats.get("exit_overdue", 0) + 1
                 notify_many(conn, managers_of(conn, emp_row), "exit_overdue",
-                            f"{names[x['employee_id']]} برّا الصالة {_fmt(x['minutes'])}",
+                            f"{names[x['employee_id']]} خارج الصالة منذ {_fmt(x['minutes'])}",
                             f"السبب: {x['reason']} · المسموح {_fmt(x['alert_minutes'])}", "/admin#hall", key)
 
         # ملخص المدير: مرة وحدة لكل وردية في اليوم
         for (mgr, shift_id), names in digest.items():
-            shown = "، ".join(names[:8]) + (f" و{len(names) - 8} غيرهم" if len(names) > 8 else "")
+            shown = "، ".join(names[:8]) + (f" و{len(names) - 8} آخرون" if len(names) > 8 else "")
             title = f"{names[0]} لم يسجل حضوره بعد" if len(names) == 1 else (
-                "موظفين اثنين لم يسجلوا حضورهم بعد" if len(names) == 2 else f"{len(names)} موظفين لم يسجلوا حضورهم بعد"
-                if len(names) <= 10 else f"{len(names)} موظف لم يسجلوا حضورهم بعد")
+                "موظفان لم يسجّلا حضورهما بعد" if len(names) == 2 else f"{len(names)} موظفين لم يسجلوا حضورهم بعد"
+                if len(names) <= 10 else f"{len(names)} موظفاً لم يسجلوا حضورهم بعد")
             if notify(conn, mgr, "absent_digest", title,
-                      shown if len(names) > 1 else "تقدر تتابع من لوحة الحضور", "/admin",
+                      shown if len(names) > 1 else "يمكنك المتابعة من لوحة الحضور", "/admin",
                       f"absent_digest:{mgr}:{today}:{shift_id}"):
                 stats["absent_digest"] += 1
 
@@ -228,7 +228,7 @@ def run_checks(now: datetime | None = None) -> dict:
 
 def _no_kiosk(emp):
     if emp["session_device_id"] is not None:
-        raise HTTPException(403, "الإشعارات من صفحة الموظف وليس من جهاز المصنع")
+        raise HTTPException(403, "الإشعارات متاحة من صفحة الموظف وليس من جهاز المصنع")
 
 
 @router.get("/api/notifications")

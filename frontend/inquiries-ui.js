@@ -4,7 +4,7 @@
 
 const INQ_STATUS_CLASS = { awaiting_reply: "s-wait", replied: "s-reply", decided: "s-done", cancelled: "s-cancel" };
 const INQ_CATEGORIES = {
-  late: "تأخير عن بداية الدوام", break_over: "تجاوز وقت البريك", exit_overdue: "تأخر في الرجوع للصالة",
+  late: "تأخير عن بداية الدوام", break_over: "تجاوز وقت الاستراحة", exit_overdue: "التأخر في العودة إلى الصالة",
   absence: "غياب", early_leave: "انصراف قبل إكمال الساعات", behavior: "سلوك أو مخالفة تعليمات", other: "أخرى",
 };
 
@@ -42,8 +42,8 @@ function factsGrid(f) {
   add("الانصراف", f.last_check_out ? fmtTime(new Date(f.last_check_out)) : "—", false);
   add("العمل", f.worked_seconds != null ? `${minsTxt(f.worked_seconds)}` : "—", false);
   add("التأخير", f.late_seconds ? minsTxt(f.late_seconds) : "لا", (f.late_seconds || 0) > 0);
-  add("البريك", minsTxt(f.break_seconds), false);
-  add("تجاوز البريك", f.break_over_seconds ? minsTxt(f.break_over_seconds) : "لا", (f.break_over_seconds || 0) > 0);
+  add("الاستراحة", minsTxt(f.break_seconds), false);
+  add("تجاوز الاستراحة", f.break_over_seconds ? minsTxt(f.break_over_seconds) : "لا", (f.break_over_seconds || 0) > 0);
   add("مرات الخروج", String(f.exit_count ?? 0), false);
   if (f.shift_start) add("بداية الدوام", f.shift_start, false);
   const wrap = el("div");
@@ -51,7 +51,7 @@ function factsGrid(f) {
   if (f.overdue_exits && f.overdue_exits.length) {
     const ul = el("ul", "inq-exits");
     for (const x of f.overdue_exits) {
-      ul.append(el("li", null, `${x.reason}: ${x.minutes} دقيقة (المسموح ${x.allowed}) — طلع ${fmtTime(new Date(x.at))}` +
+      ul.append(el("li", null, `${x.reason}: ${x.minutes} دقيقة (المسموح ${x.allowed}) — خرج ${fmtTime(new Date(x.at))}` +
         (x.counts_as_work ? " · مهمة عمل" : "")));
     }
     wrap.append(el("p", "inq-sub", "خروج تجاوز الوقت المسموح:"), ul);
@@ -103,16 +103,16 @@ function openInquiry(q, { onChanged, decisions }) {
     box.append(steps);
     d.append(box);
   }
-  d.append(el("h3", "inq-h", "أرقام البصمة لذاك اليوم"), factsGrid(q.facts || {}));
-  if (q.previous_count) d.append(el("p", "inq-prev-line", `⚠️ ${occText(q.occurrence)} — سبق عليه ${q.previous_count} بنفس المخالفة خلال ${q.repeat_days} يوم`));
+  d.append(el("h3", "inq-h", "أرقام البصمة لذلك اليوم"), factsGrid(q.facts || {}));
+  if (q.previous_count) d.append(el("p", "inq-prev-line", `⚠️ ${occText(q.occurrence)} — سبق أن ارتكب المخالفة نفسها ${q.previous_count} مرة خلال ${q.repeat_days} يوم`));
 
   d.append(el("h3", "inq-h", "رد الموظف"));
   if (q.reply) {
     d.append(el("p", "inq-text inq-reply", q.reply), el("p", "inq-meta", `ردّ ${fmtShortDate(q.replied_at.slice(0, 10))} ${fmtTime(new Date(q.replied_at))}`));
   } else {
     d.append(el("p", "inq-meta", q.status === "awaiting_reply"
-      ? `ما رد للحين — المهلة إلى ${fmtShortDate(q.reply_due.slice(0, 10))} ${fmtTime(new Date(q.reply_due))}` + (q.reply_overdue ? " (انتهت)" : "")
-      : "ما رد"));
+      ? `لم يرد حتى الآن — المهلة إلى ${fmtShortDate(q.reply_due.slice(0, 10))} ${fmtTime(new Date(q.reply_due))}` + (q.reply_overdue ? " (انتهت)" : "")
+      : "لم يرد"));
   }
 
   if (q.status === "decided") {
@@ -139,7 +139,7 @@ function openInquiry(q, { onChanged, decisions }) {
       sug.append(apply);
       f.append(sug);
     }
-    if (q.month_deductions) f.append(el("p", "inq-meta", `مجموع خصوماته المقررة هذا الشهر: ${q.month_deductions} يوم (الحد 5 أيام في الشهر)`));
+    if (q.month_deductions) f.append(el("p", "inq-meta", `مجموع خصوماته المقررة هذا الشهر: ${q.month_deductions} يوم (الحد الأقصى 5 أيام في الشهر)`));
     const seg = el("div", "inq-dec-grid");
     for (const [k, label] of Object.entries(decisions)) {
       const lab = el("label", "inq-dec-opt");
@@ -154,10 +154,10 @@ function openInquiry(q, { onChanged, decisions }) {
     const dayHint = () => {
       const v = Number(di.value) || 0;
       hint.textContent = v > 0 && v < 1 ? `= ${Math.round(v * 100)}% من أجر يوم` : v ? `= أجر ${v} يوم` : "";
-      if (q.month_deductions && (q.month_deductions + v) > 5) hint.textContent += " — ⚠️ يتجاوز 5 أيام هذا الشهر، والزايد ينحسم الشهر الجاي";
+      if (q.month_deductions && (q.month_deductions + v) > 5) hint.textContent += " — ⚠️ يتجاوز 5 أيام هذا الشهر، وسيُخصم الزائد في الشهر القادم";
     };
     di.addEventListener("input", dayHint);
-    days.append(el("span", null, "الخصم بالأيام (0.05 = 5% من أجر يوم، والحد 5 أيام)"), di, hint);
+    days.append(el("span", null, "الخصم بالأيام (0.05 = 5% من أجر يوم، والحد الأقصى 5 أيام)"), di, hint);
     const note = el("label", "field");
     const ni = el("textarea"); ni.name = "note"; ni.rows = 2; ni.maxLength = 1000; ni.placeholder = "ملاحظة للموظف (اختياري)";
     note.append(el("span", null, "ملاحظة"), ni);
@@ -187,8 +187,8 @@ function openInquiry(q, { onChanged, decisions }) {
     const c = el("button", "btn btn-ghost btn-sm danger inq-cancel", "إلغاء المساءلة");
     c.type = "button";
     c.addEventListener("click", async () => {
-      if (!(await confirmDialog("إلغاء المساءلة", `إلغاء مساءلة ${q.employee_name}؟ ينبلغ الموظف بالإلغاء.`, "إلغاء المساءلة"))) return;
-      try { await api(`/api/inquiries/${q.id}/cancel`, { method: "POST" }); toast("انلغت المساءلة"); onChanged && onChanged(); }
+      if (!(await confirmDialog("إلغاء المساءلة", `إلغاء مساءلة ${q.employee_name}؟ سيُبلَّغ الموظف بالإلغاء.`, "إلغاء المساءلة"))) return;
+      try { await api(`/api/inquiries/${q.id}/cancel`, { method: "POST" }); toast("أُلغيت المساءلة"); onChanged && onChanged(); }
       catch (e2) { toast(e2.message, true); }
     });
     d.append(c);
@@ -252,9 +252,9 @@ function createInquiry(prefill, { employees = [], onCreated }) {
   if (sel) sel.addEventListener("change", previewRule);
   const detField = el("label", "field");
   const ta = el("textarea"); ta.rows = 3; ta.maxLength = 1000; ta.required = true; ta.value = prefill.details || "";
-  ta.placeholder = "اكتب وش صار بالضبط";
+  ta.placeholder = "اكتب ما حدث بالتفصيل";
   detField.append(el("span", null, "التفاصيل"), ta);
-  const note = el("p", "muted small", "أرقام البصمة لذاك اليوم تنحفظ مع المساءلة تلقائياً. الموظف يوصله إشعار وله حق الرد خلال 3 أيام عمل، والقرار لمدير الموارد البشرية.");
+  const note = el("p", "muted small", "تُحفظ أرقام البصمة لذلك اليوم مع المساءلة تلقائياً. يصل الموظفَ إشعار وله حق الرد خلال 3 أيام عمل، والقرار لمدير الموارد البشرية.");
   const err = el("p", "form-error"); err.hidden = true;
   const acts = el("div", "dialog-actions");
   const cancel = el("button", "btn btn-ghost", "رجوع"); cancel.type = "button";
@@ -273,7 +273,7 @@ function createInquiry(prefill, { employees = [], onCreated }) {
       const q = await api("/api/inquiries", { method: "POST", body: JSON.stringify({
         employee_id, work_date: di.value, category: cs.value, details: ta.value.trim(),
         violation_rule_id: rs.value ? Number(rs.value) : null }) });
-      d.close(); toast(`انفتحت مساءلة على ${q.employee_name} ووصله إشعار`); onCreated && onCreated(q);
+      d.close(); toast(`فُتحت مساءلة على ${q.employee_name} وأُرسل إليه إشعار`); onCreated && onCreated(q);
     } catch (e2) { err.textContent = e2.message; err.hidden = false; go.disabled = false; }
   });
   d.append(f);

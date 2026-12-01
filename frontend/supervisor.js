@@ -61,7 +61,7 @@ $("login-form").addEventListener("submit", async (ev) => {
   $("login-error").hidden = true;
   try {
     const res = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ code: $("code").value.trim(), pin: $("pin").value }) });
-    if (!STAFF.includes(res.employee.role)) throw new Error("هذه اللوحة للمشرفين فقط");
+    if (!STAFF.includes(res.employee.role)) throw new Error("هذه اللوحة مخصصة لقادة الفرق فقط");
     token = res.token; store.set(token);
     $("login-form").reset();
     enter(res.employee);
@@ -100,7 +100,7 @@ function render() {
   const scope = board.scope === "all" ? "كل الشركة" : `قسم ${board.scope}`;
   const day = board.holiday ? `عطلة: ${board.holiday}` : board.is_workday ? "" : "ليس يوم دوام";
   $("sup-day").textContent = [fmtDate(new Date(serverNow())), scope, day].filter(Boolean).join(" · ");
-  document.title = t.overdue ? `(${t.overdue}) طوّلوا برّا · لوحة المشرف` : "بيكر · لوحة المشرف";
+  document.title = t.overdue ? `(${t.overdue}) تجاوزوا الوقت المسموح خارج الصالة · لوحة قائد الفريق` : "بيكر · لوحة قائد الفريق";
   renderOut(); renderIn(); renderAbsent(); renderLeft(); renderFeed();
 }
 
@@ -122,8 +122,8 @@ function renderOut() {
       el("span", "oc-allowed", `المسموح ${x.alert_minutes} د`));
     const bar = el("div", "oc-bar"); bar.append(el("i"));
     const meta = el("p", "oc-meta",
-      `طلع ${fmtTime(new Date(x.since))} · خرج اليوم ${x.exit_count} ${x.exit_count === 1 ? "مرة" : "مرات"} · بريك اليوم ${mins(x.break_seconds)} من ${mins(board.break_limit_seconds)} د`);
-    const btn = el("button", "btn btn-primary oc-back", "رجع ✓");
+      `خرج ${fmtTime(new Date(x.since))} · خرج اليوم ${x.exit_count} ${x.exit_count === 1 ? "مرة" : "مرات"} · استراحة اليوم ${mins(x.break_seconds)} من ${mins(board.break_limit_seconds)} د`);
+    const btn = el("button", "btn btn-primary oc-back", "عاد ✓");
     btn.addEventListener("click", () => punch(x, "break_end", null, btn));
     card.append(head, reason, bar, meta, btn);
     grid.append(card);
@@ -152,7 +152,7 @@ function renderIn() {
   grid.replaceChildren();
   const list = board.inside.filter((x) => !q || x.name.includes(q) || x.code.includes(q));
   $("in-empty").hidden = list.length > 0;
-  $("in-empty").textContent = board.inside.length ? "ما فيه نتيجة للبحث." : "ما فيه أحد داخل الحين.";
+  $("in-empty").textContent = board.inside.length ? "لا توجد نتائج للبحث." : "لا يوجد أحد داخل الصالة حالياً.";
   const limit = board.break_limit_seconds;
   for (const x of list) {
     const b = el("button", "in-card");
@@ -162,8 +162,8 @@ function renderIn() {
     top.append(el("strong", null, x.name), el("span", "ic-code", x.code));
     const bar = el("div", "ic-bar" + (x.break_over_seconds > 0 ? " is-over" : used >= 0.75 ? " is-near" : ""));
     const fill = el("i"); fill.style.width = `${used * 100}%`; bar.append(fill);
-    const breakTxt = x.break_over_seconds > 0 ? `تجاوز البريك ${shortDur(x.break_over_seconds)}`
-      : `بريك ${mins(x.break_seconds)} من ${mins(limit)} د`;
+    const breakTxt = x.break_over_seconds > 0 ? `تجاوز الاستراحة ${shortDur(x.break_over_seconds)}`
+      : `استراحة ${mins(x.break_seconds)} من ${mins(limit)} د`;
     const meta = el("div", "ic-meta");
     meta.append(el("span", null, breakTxt), el("span", null, `خرج ${x.exit_count}`));
     if (x.late_seconds > 0) b.append(el("span", "ic-late", `متأخر ${shortDur(x.late_seconds)}`));
@@ -185,7 +185,7 @@ function renderAbsent() {
       el("span", "sl-sub", [x.code, x.job_title, x.shift_start ? (x.shift_started ? `الدوام بدأ ${x.shift_start}` : `يبدأ ${x.shift_start}`) : null].filter(Boolean).join(" · ")));
     const btn = el("button", "btn btn-outline btn-sm", "سجّل حضوره");
     btn.addEventListener("click", async () => {
-      if (!(await confirmDialog("تسجيل حضور", `تسجيل حضور ${x.name} الحين باسمك؟`, "سجّل الحضور"))) return;
+      if (!(await confirmDialog("تسجيل حضور", `تسجيل حضور ${x.name} الآن باسمك؟`, "سجّل الحضور"))) return;
       punch(x, "check_in", null, btn);
     });
     li.append(info, btn);
@@ -217,11 +217,11 @@ function renderLeft() {
   }
 }
 
-const FEED_TEXT = { check_in: "حضور", check_out: "انصراف", break_start: "طلع", break_end: "رجع" };
+const FEED_TEXT = { check_in: "حضور", check_out: "انصراف", break_start: "خرج", break_end: "عاد" };
 function renderFeed() {
   const ol = $("feed");
   ol.replaceChildren();
-  if (!board.recent.length) ol.append(el("li", "sup-empty", "ما فيه حركات اليوم."));
+  if (!board.recent.length) ol.append(el("li", "sup-empty", "لا توجد حركات اليوم."));
   for (const r of board.recent) {
     const li = el("li", "feed-" + r.action);
     const what = FEED_TEXT[r.action] + (r.action === "break_start" && r.reason ? ` · ${r.reason}` : "");
@@ -241,7 +241,7 @@ function openSheet(x) {
   stats.replaceChildren();
   const stat = (label, value, hot) => { const d = el("div", "es-stat" + (hot ? " is-hot" : "")); d.append(el("span", null, label), el("b", null, value)); return d; };
   stats.append(stat("عمل اليوم", hm(x.worked_seconds)),
-    stat("البريك", `${mins(x.break_seconds)} / ${mins(board.break_limit_seconds)} د`, x.break_over_seconds > 0),
+    stat("الاستراحة", `${mins(x.break_seconds)} / ${mins(board.break_limit_seconds)} د`, x.break_over_seconds > 0),
     stat("مرات الخروج", String(x.exit_count)),
     stat("أول حضور", x.first_check_in ? fmtTime(new Date(x.first_check_in)) : "—"));
   $("es-note").value = "";
@@ -250,7 +250,7 @@ function openSheet(x) {
   for (const r of board.reasons) {
     const b = el("button", "reason-btn" + (r.counts_as_work ? " is-work" : ""));
     b.type = "button";
-    b.append(el("strong", null, r.name), el("small", null, r.counts_as_work ? "مهمة عمل · ما تنخصم" : `حتى ${r.alert_minutes} دقيقة`));
+    b.append(el("strong", null, r.name), el("small", null, r.counts_as_work ? "مهمة عمل · لا تُخصم" : `حتى ${r.alert_minutes} دقيقة`));
     b.addEventListener("click", () => punch(x, "break_start", r, b));
     grid.append(b);
   }
@@ -259,7 +259,7 @@ function openSheet(x) {
   const out = el("button", "btn btn-outline danger-outline", "انصراف");
   out.addEventListener("click", async () => {
     $("emp-sheet").close();
-    if (!(await confirmDialog("تسجيل انصراف", `تسجيل انصراف ${x.name} الحين؟ عمل اليوم ${durationText(x.worked_seconds)}.`, "انصراف"))) return;
+    if (!(await confirmDialog("تسجيل انصراف", `تسجيل انصراف ${x.name} الآن؟ عمل اليوم ${durationText(x.worked_seconds)}.`, "انصراف"))) return;
     punch(x, "check_out", null, null);
   });
   const inq = el("button", "btn btn-ghost", "مساءلة");
@@ -274,7 +274,7 @@ $("emp-sheet").querySelector("[data-close]").addEventListener("click", () => $("
 $("emp-sheet").addEventListener("click", (e) => { if (e.target === $("emp-sheet")) $("emp-sheet").close(); });
 
 // ---------- الحركات ----------
-const DONE_TEXT = { check_in: "سجّلنا حضور", check_out: "سجّلنا انصراف", break_start: "سجّلنا خروج", break_end: "رجع للصالة:" };
+const DONE_TEXT = { check_in: "تم تسجيل حضور", check_out: "تم تسجيل انصراف", break_start: "تم تسجيل خروج", break_end: "عاد إلى الصالة:" };
 async function punch(x, action, reason, btn) {
   if (btn) btn.disabled = true;
   const note = $("emp-sheet").open ? $("es-note").value.trim() : "";
@@ -301,7 +301,7 @@ function alertNewOverdue() {
   if (!primed) { primed = true; return; }
   if (!fresh.length) return;
   const names = board.outside.filter((x) => fresh.includes(x.id)).map((x) => x.name);
-  toast(`طوّل برّا: ${names.join("، ")}`, true);
+  toast(`تجاوز الوقت المسموح خارج الصالة: ${names.join("، ")}`, true);
   if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   if (soundOn) beep();
 }

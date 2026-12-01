@@ -37,8 +37,8 @@ function renderHall() {
   sum.replaceChildren();
   for (const [label, v, color, alert] of [
     ["داخل الصالة", hall.totals.inside, "var(--deep-blue)"],
-    ["برّا الحين", hall.totals.outside, "var(--salmon)"],
-    ["طوّلوا برّا", hall.totals.overdue, "var(--coral)", true],
+    ["خارج الصالة حالياً", hall.totals.outside, "var(--salmon)"],
+    ["تجاوزوا الوقت المسموح", hall.totals.overdue, "var(--coral)", true],
   ]) {
     const k = el("div", "kpi kpi-static" + (alert && v ? " is-alert" : ""));
     k.style.setProperty("--kpi", color);
@@ -59,10 +59,10 @@ function renderHall() {
     top.append(who, m);
     const reason = el("span", "out-reason", x.reason + (x.counts_as_work ? " · مهمة عمل" : ""));
     const meta = el("div", "out-meta",
-      `طلع ${fmtTime(new Date(x.since))} · المسموح ${x.alert_minutes} د` + (x.overdue ? ` · متأخر ${x.minutes - x.alert_minutes} د` : "")
+      `خرج ${fmtTime(new Date(x.since))} · المسموح ${x.alert_minutes} د` + (x.overdue ? ` · متأخر ${x.minutes - x.alert_minutes} د` : "")
       + ` · خرج اليوم ${x.exit_count} مرة`);
     const acts = el("div", "out-actions");
-    const back = el("button", "btn btn-outline btn-sm", "سجّل رجوعه");
+    const back = el("button", "btn btn-outline btn-sm", "سجّل عودته");
     back.addEventListener("click", () => quickPunch(x, "break_end"));
     acts.append(back);
     card.append(top, reason, meta, acts);
@@ -84,17 +84,17 @@ function renderHall() {
 }
 
 async function quickPunch(x, action) {
-  const ok = await confirmDialog("تسجيل رجوع", `تسجيل رجوع ${x.name} للصالة الحين؟ تنحفظ الحركة باسمك.`, "تسجيل");
+  const ok = await confirmDialog("تسجيل عودة", `تسجيل عودة ${x.name} إلى الصالة الآن؟ تُحفظ الحركة باسمك.`, "تسجيل");
   if (!ok) return;
   try {
     await api("/api/admin/punch", { method: "POST", body: JSON.stringify({ employee_id: x.id, action }) });
-    toast(`تم تسجيل رجوع ${x.name}`);
+    toast(`تم تسجيل عودة ${x.name}`);
     loadHall();
   } catch (err) { toast(err.message, true); }
 }
 
 // ---------- نافذة التسجيل بالنيابة ----------
-const MANUAL_ACTIONS = [["check_in", "حضور"], ["break_start", "خروج من الصالة"], ["break_end", "رجوع للصالة"], ["check_out", "انصراف"]];
+const MANUAL_ACTIONS = [["check_in", "حضور"], ["break_start", "خروج من الصالة"], ["break_end", "العودة إلى الصالة"], ["check_out", "انصراف"]];
 
 async function openManual(employeeId = null, action = "break_start") {
   const f = $("manual-form");

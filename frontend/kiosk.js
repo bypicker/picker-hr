@@ -161,7 +161,7 @@ function renderEmp() {
   const finished = data.state === "off" && data.events.length > 0;
   pill.className = "pill " + (finished ? "done" : data.state);
   pill.textContent = finished ? "انصرفت"
-    : data.current_exit ? `برّا · ${data.current_exit.reason}` : STATE_UI[data.state];
+    : data.current_exit ? `خارج الصالة · ${data.current_exit.reason}` : STATE_UI[data.state];
   if (data.current_exit && data.current_exit.counts_as_work) pill.className = "pill working";
 
   const box = $("ke-actions");
@@ -181,10 +181,10 @@ function renderEmpLive() {
   const { worked, brk, breakLeft } = liveValues(data, receivedAt);
   $("ke-worked").textContent = hm(worked);
   const left = data.required_seconds - worked;
-  $("ke-worked-sub").textContent = left > 0 ? `باقي ${hm(left)} من ${data.required_seconds / 3600} ساعات` : `أكملت الساعات · إضافي ${hm(-left)}`;
+  $("ke-worked-sub").textContent = left > 0 ? `المتبقي ${hm(left)} من ${data.required_seconds / 3600} ساعات` : `أكملت الساعات · إضافي ${hm(-left)}`;
   const over = breakLeft < 0;
   $("ke-break").textContent = data.state === "on_break" && !over ? ms(breakLeft) : hm(brk);
-  $("ke-break-sub").textContent = over ? `تجاوز ${durationText(-breakLeft)}` : data.state === "on_break" ? "متبقي من البريك" : `من ${hm(data.break_limit_seconds)}`;
+  $("ke-break-sub").textContent = over ? `تجاوز ${durationText(-breakLeft)}` : data.state === "on_break" ? "المتبقي من الاستراحة" : `من ${hm(data.break_limit_seconds)}`;
   $("ke-break-stat").classList.toggle("is-over", over);
 }
 
@@ -199,7 +199,7 @@ function armIdle() {
 }
 
 // على جهاز الصالة: البريك = خروج من الصالة
-const KIOSK_LABELS = { break_start: "خروج من الصالة", break_end: "رجوع للصالة" };
+const KIOSK_LABELS = { break_start: "خروج من الصالة", break_end: "العودة إلى الصالة" };
 
 async function onAction(action) {
   if (busy) return;
@@ -207,7 +207,7 @@ async function onAction(action) {
   if (action === "check_out" && !(await confirmCheckout(liveValues(data, receivedAt).worked, data.required_seconds))) return armIdle();
   let reason = null;
   if (action === "break_start") {
-    reason = await pickReason(data.exit_reasons || [], "وش سبب الخروج؟");
+    reason = await pickReason(data.exit_reasons || [], "ما سبب الخروج؟");
     armIdle();
     if (!reason) return;
   }
@@ -218,19 +218,19 @@ async function onAction(action) {
     const ev = payload.events[payload.events.length - 1];
     clearTimeout(idleTimer);
     $("kd-title").textContent = action === "break_start" ? `خروج · ${reason.name}`
-      : action === "break_end" ? "أهلاً بعودتك للصالة" : ACTION_UI[action].toast;
+      : action === "break_end" ? "أهلاً بعودتك إلى الصالة" : ACTION_UI[action].toast;
     $("kd-name").textContent = payload.employee.name;
     $("kd-meta").textContent = action === "check_out"
       ? `${fmtTime(new Date(ev.ts))} · عملت اليوم ${durationText(payload.worked_seconds)}`
       : action === "break_start"
-        ? `${fmtTime(new Date(ev.ts))} · باقي لك ${durationText(payload.break_remaining_seconds)} بريك`
+        ? `${fmtTime(new Date(ev.ts))} · تبقّى لك ${durationText(payload.break_remaining_seconds)} من الاستراحة`
         : fmtTime(new Date(ev.ts));
     $("k-done").classList.toggle("is-break", action === "break_start");
     show("k-done");
     try { await api("/api/auth/logout", { method: "POST" }); } catch {}
     doneTimer = setTimeout(() => resetPad(), DONE_MS);
   } catch (err) {
-    if (err.status === 401) return resetPad("انتهت المهلة — أدخل رقمك مرة ثانية");
+    if (err.status === 401) return resetPad("انتهت المهلة — أدخل رقمك مرة أخرى");
     toast(err.message, true);
   } finally {
     busy = false;
@@ -256,7 +256,7 @@ tickClock();
     catch (err) {
       if (err.status === 401) return deviceLost(err.message);
       // انقطاع مؤقت: لا نلغي تسجيل الجهاز، نعيد المحاولة
-      resetPad("تعذّر الاتصال بالسيرفر — جاري إعادة المحاولة…");
+      resetPad("تعذّر الاتصال بالخادم — جارٍ إعادة المحاولة…");
       setTimeout(start, 10_000);
     }
   };

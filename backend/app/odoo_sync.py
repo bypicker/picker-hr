@@ -97,9 +97,9 @@ class Odoo:
             version = self._common.version()
             self.uid = self._common.authenticate(self.db, self.user, self.key, {})
         except (OSError, xmlrpc.client.ProtocolError) as exc:
-            raise OdooError(f"تعذّر الوصول لأودو: {exc}") from exc
+            raise OdooError(f"تعذّر الوصول إلى أودو: {exc}") from exc
         except xmlrpc.client.Fault as exc:
-            raise OdooError(f"أودو رفض الطلب: {exc.faultString.splitlines()[-1]}") from exc
+            raise OdooError(f"رفض أودو الطلب: {exc.faultString.splitlines()[-1]}") from exc
         if not self.uid:
             raise OdooError("اسم المستخدم أو مفتاح الـ API غير صحيح")
         return version
@@ -113,7 +113,7 @@ class Odoo:
             msg = exc.faultString.strip().splitlines()[-1] if exc.faultString else str(exc)
             raise OdooError(msg) from exc
         except (OSError, xmlrpc.client.ProtocolError) as exc:
-            raise OdooError(f"تعذّر الوصول لأودو: {exc}") from exc
+            raise OdooError(f"تعذّر الوصول إلى أودو: {exc}") from exc
 
     def search_read(self, model, domain, fields, **kw):
         return self.call(model, "search_read", domain, fields=fields, **kw)
@@ -416,8 +416,8 @@ def check_schedules(conn, odoo: Odoo) -> dict:
 
 def _log_schedule(conn, res: dict) -> None:
     if res["lunch"]:
-        ok, msg = False, (f"{res['lunch']} موظف جدولهم في أودو ({'، '.join(res['names'])}) فيه استراحة غداء — "
-                          "أودو بيخصمها مرة ثانية. خلّ الجدول \"ساعات مرنة\" بـ 10 ساعات في اليوم")
+        ok, msg = False, (f"{res['lunch']} موظف يتضمن جدولهم في أودو ({'، '.join(res['names'])}) استراحة غداء — "
+                          "سيخصمها أودو مرة ثانية. اجعل الجدول \"ساعات مرنة\" بـ 10 ساعات في اليوم")
     else:
         ok, msg = True, "جداول الدوام في أودو سليمة"
     last = conn.execute("SELECT ok, message FROM sync_log WHERE kind = 'schedule' ORDER BY id DESC LIMIT 1").fetchone()
@@ -432,7 +432,7 @@ def _log_schedule(conn, res: dict) -> None:
 def full_sync() -> dict:
     """تُشغّل كل 5 دقائق ومن زر "مزامنة الآن"."""
     if not _lock.acquire(blocking=False):
-        return {"skipped": "مزامنة أخرى شغالة الحين"}
+        return {"skipped": "توجد مزامنة أخرى قيد التشغيل حالياً"}
     try:
         with db.connect() as conn:
             odoo = client(conn)

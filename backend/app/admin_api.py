@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import config, db, odoo_sync
+from . import config, db, leaves, odoo_sync
 from .balances import LeaveCalendar, balance
 from .deps import require_hr
 
@@ -270,6 +270,7 @@ class EmployeeIn(BaseModel):
     email: str | None = Field(default=None, max_length=120, pattern=r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$")
     mobile: str | None = Field(default=None, max_length=20, pattern=r"^$|^\+?[\d\s-]{7,20}$")
     manager_id: int | None = None        # المدير المباشر
+    leave_privileges: list[str] | None = None   # أنواع إجازات الامتياز (مثل الاضطرارية). None = بدون تغيير
     odoo_employee_id: int | None = None
     active: bool = True
     pin: str | None = Field(default=None, pattern=r"^\d{4,12}$")  # إجباري عند الإضافة فقط
@@ -291,6 +292,7 @@ def list_employees():
             row = _emp_out(conn.execute(f"SELECT {EMP_FIELDS} FROM employees WHERE id = ?", (r["id"],)).fetchone())
             b = balance(conn, r, year, cal)
             row["annual_balance"] = {"remaining": b["remaining"], "total": b["total"], "pending": b["pending"]}
+            row["leave_privileges"] = sorted(leaves.privileges(conn, r["id"]))
             out.append(row)
         return out
 
@@ -366,6 +368,8 @@ def create_employee(body: EmployeeIn, me=Depends(require_hr)):
                 department=(body.department or "").strip() or None, role=body.role,
                 allow_mobile=body.allow_mobile, scope=body.scope, shift_id=body.shift_id)
             _check_manager(conn, eid, body.manager_id)
+            if body.leave_privileges is not None:
+                leaves.set_privileges(conn, eid, body.leave_privileges)
             conn.execute("UPDATE employees SET hire_date = ?, annual_leave_days = ?, email = ?, mobile = ?,"
                          " manager_id = ?, must_change_pin = 1 WHERE id = ?",
                          (body.hire_date.isoformat() if body.hire_date else None, body.annual_leave_days,
@@ -379,7 +383,8 @@ def create_employee(body: EmployeeIn, me=Depends(require_hr)):
         except HTTPException:
             conn.execute("ROLLBACK")
             raise
-        return _emp_out(conn.execute(f"SELECT {EMP_FIELDS} FROM employees WHERE id = ?", (eid,)).fetchone())
+        return _emp_out(conn.execute(f"SELECT {EMP_FIELDS} FROM employees WHERE id = ?", (eid,)).fetchone()) \
+            | {"leave_privileges": sorted(leaves.privileges(conn, eid))}
 
 
 @router.put("/employees/{employee_id}")
@@ -390,7 +395,7 @@ def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
         _guard_roles(me, body, _get(conn, "employees", employee_id))
         if body.shift_id:
             _get(conn, "shifts", body.shift_id)
-        values = body.model_dump(exclude={"pin"})
+        values = body.model_dump(exclude={"pin", "leave_privileges"})
         values["name"] = values["name"].strip()
         values["department"] = (values["department"] or "").strip() or None
         values["allow_mobile"] = 1 if body.allow_mobile else 0
@@ -404,6 +409,8 @@ def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
         conn.execute("BEGIN IMMEDIATE")
         try:
             _update(conn, "employees", employee_id, values)
+            if body.leave_privileges is not None:
+                leaves.set_privileges(conn, employee_id, body.leave_privileges)
             if body.pin:   # رمز تعيّنه الموارد البشرية ← الموظف يغيّره أول ما يدخل
                 db.set_pin(conn, employee_id, body.pin, must_change=employee_id != me["id"])
             _odoo(lambda: odoo_sync.push_employee(conn, employee_id, body.pin))
@@ -416,7 +423,8 @@ def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
             raise
         if not body.active:
             conn.execute("DELETE FROM sessions WHERE employee_id = ?", (employee_id,))
-        return _emp_out(conn.execute(f"SELECT {EMP_FIELDS} FROM employees WHERE id = ?", (employee_id,)).fetchone())
+        return _emp_out(conn.execute(f"SELECT {EMP_FIELDS} FROM employees WHERE id = ?", (employee_id,)).fetchone()) \
+            | {"leave_privileges": sorted(leaves.privileges(conn, employee_id))}
 
 
 # ---------- الربط مع أودو ----------

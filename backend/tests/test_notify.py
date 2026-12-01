@@ -51,8 +51,8 @@ def future_sunday(days=10):
 def test_new_request_goes_to_department_manager_and_hr(setup):
     tc, ids = setup
     r = tc.post("/api/leaves", json={"kind": "leave", "start_date": future_sunday()}, headers=auth(tc, "3")).json()
-    assert len(inbox(ids["mgr"], "request_new")) == 1
-    assert len(inbox(ids["hr"], "request_new")) == 1
+    assert len(inbox(ids["mgr"], "request_new")) == 1       # أولاً: المدير المباشر
+    assert inbox(ids["hr"], "request_new") == []              # الموارد البشرية بعد موافقته
     assert inbox(ids["fin_mgr"]) == [] and inbox(ids["emp"]) == []
     assert "عامل" in inbox(ids["mgr"])[0]["title"]
     # القرار يوصل للموظف

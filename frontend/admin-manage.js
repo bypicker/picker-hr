@@ -18,7 +18,9 @@ function formError(id, msg) {
 }
 
 async function fetchSettings() {
-  settings = await api("/api/admin/settings");
+  const [s, lt] = await Promise.all([api("/api/admin/settings"), api("/api/admin/leave-types")]);
+  settings = s;
+  settings.leave_types = lt;
   return settings;
 }
 
@@ -117,6 +119,18 @@ function openEmployee(emp) {
   f.manager_id.value = v.manager_id ?? "";
   f.hire_date.value = v.hire_date || "";
   f.annual_leave_days.value = v.annual_leave_days ?? "";
+  // امتيازات الإجازات (الأنواع المخصصة لموظفين محددين)
+  const privTypes = (settings.leave_types || []).filter((t) => t.for_selected && t.active);
+  const mine = new Set(v.leave_privileges || []);
+  const box = $("emp-privs");
+  box.replaceChildren();
+  for (const t of privTypes) {
+    const lab = el("label", "check");
+    const inp = el("input"); inp.type = "checkbox"; inp.value = t.code; inp.checked = mine.has(t.code);
+    lab.append(inp, el("span", null, ` ${t.name}` + (t.yearly_limit ? ` (${t.yearly_limit} أيام سنوياً)` : "")));
+    box.append(lab);
+  }
+  $("emp-privs-field").hidden = privTypes.length === 0;
   f.email.value = v.email || "";
   f.mobile.value = v.mobile || "";
   f.annual_leave_days.placeholder = `الافتراضي ${settings.rules.annual_leave_days}`;
@@ -197,6 +211,7 @@ $("emp-form").addEventListener("submit", async (ev) => {
     manager_id: f.manager_id.value ? Number(f.manager_id.value) : null,
     hire_date: f.hire_date.value || null,
     annual_leave_days: f.annual_leave_days.value === "" ? null : Number(f.annual_leave_days.value),
+    leave_privileges: [...$("emp-privs").querySelectorAll("input:checked")].map((i) => i.value),
     email: f.email.value.trim() || null,
     mobile: f.mobile.value.trim() || null,
     odoo_employee_id: editingEmp?.odoo_employee_id ?? null,
@@ -246,6 +261,7 @@ function renderSettings() {
   }
   loadOdoo();
   renderShifts();
+  renderLeaveTypes();
   renderHolidays();
   renderNotify();
   renderReasons();
@@ -708,3 +724,76 @@ $("odoo-off").addEventListener("click", async () => {
   try { odooState = await api("/api/admin/odoo", { method: "DELETE" }); renderOdoo(); toast("تم فك الربط"); }
   catch (err) { toast(err.message, true); }
 });
+
+
+// ---------- أنواع الإجازات ----------
+function leaveTypeMeta(t) {
+  const parts = [];
+  parts.push(t.deduct_percent >= 100 ? "تُخصم من الراتب" : t.deduct_percent > 0 ? `خصم ${t.deduct_percent}%` : "مدفوعة");
+  if (t.uses_annual) parts.push("من رصيد السنوية");
+  else if (t.yearly_limit != null) parts.push(`${t.yearly_limit} أيام سنوياً`);
+  if (t.notice_days) parts.push(`إشعار مسبق ${t.notice_days} أيام`);
+  parts.push(t.needs_approval ? "تحتاج اعتماد" : "اعتماد تلقائي");
+  if (t.needs_attachment) parts.push("مرفق مطلوب");
+  if (t.for_selected) parts.push(`امتياز لـ ${t.privileged_count} موظف`);
+  return parts.join(" · ");
+}
+function renderLeaveTypes() {
+  const ul = $("lt-list");
+  ul.replaceChildren();
+  for (const t of settings.leave_types || []) {
+    ul.append(listItem(t.name, leaveTypeMeta(t), [["تعديل", () => openLeaveType(t)]], t.active ? null : "موقوف"));
+  }
+}
+function openLeaveType(t) {
+  const d = inqDialog();
+  const f = el("form", "inq-create");
+  f.append(el("h2", null, t ? `تعديل: ${t.name}` : "نوع إجازة جديد"));
+  const field = (label, name, value, type = "text", attrs = {}) => {
+    const l = el("label", "field");
+    const i = el("input"); i.name = name; i.type = type; i.value = value ?? "";
+    Object.assign(i, attrs);
+    l.append(el("span", null, label), i);
+    f.append(l);
+    return i;
+  };
+  const check = (label, name, checked) => {
+    const l = el("label", "check");
+    const i = el("input"); i.type = "checkbox"; i.name = name; i.checked = checked;
+    l.append(i, el("span", null, ` ${label}`));
+    f.append(l);
+    return i;
+  };
+  const v = t || { name: "", deduct_percent: 0, yearly_limit: null, notice_days: 0, needs_approval: true,
+                   needs_attachment: false, for_selected: false, active: true, uses_annual: false };
+  field("اسم الإجازة", "name", v.name, "text", { required: true, maxLength: 60 });
+  field("الخصم من الراتب (%): 0 = مدفوعة، 100 = تُخصم كاملة", "deduct_percent", v.deduct_percent, "number", { min: 0, max: 100, step: 5 });
+  if (!v.uses_annual) field("الرصيد السنوي (أيام) — اتركه فارغاً إن لم يكن له حد", "yearly_limit", v.yearly_limit, "number", { min: 0, max: 366, step: 0.5 });
+  else f.append(el("p", "muted small", "رصيدها من رصيد الإجازة السنوية للموظف (الإعدادات وملف الموظف)."));
+  field("الإشعار المسبق (أيام)", "notice_days", v.notice_days, "number", { min: 0, max: 90 });
+  check("تحتاج اعتماد (المدير المباشر ثم الموارد البشرية)", "needs_approval", v.needs_approval);
+  check("يلزم إرفاق مستند (مثل التقرير الطبي)", "needs_attachment", v.needs_attachment);
+  check("امتياز لموظفين محددين (يُفعَّل من ملف الموظف)", "for_selected", v.for_selected);
+  check("فعّال", "active", v.active);
+  const err = el("p", "form-error"); err.hidden = true;
+  const acts = el("div", "dialog-actions");
+  const back = el("button", "btn btn-ghost", "رجوع"); back.type = "button"; back.addEventListener("click", () => d.close());
+  acts.append(back, el("button", "btn btn-secondary", "حفظ"));
+  f.append(err, acts);
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const body = {
+      name: f.name.value.trim(), deduct_percent: Number(f.deduct_percent.value || 0),
+      yearly_limit: f.yearly_limit && f.yearly_limit.value !== "" ? Number(f.yearly_limit.value) : null,
+      notice_days: Number(f.notice_days.value || 0), needs_approval: f.needs_approval.checked,
+      needs_attachment: f.needs_attachment.checked, for_selected: f.for_selected.checked, active: f.active.checked,
+    };
+    try {
+      await api(t ? `/api/admin/leave-types/${t.code}` : "/api/admin/leave-types", { method: t ? "PUT" : "POST", body: JSON.stringify(body) });
+      d.close(); toast("تم الحفظ"); views.settings();
+    } catch (e2) { err.textContent = e2.message; err.hidden = false; }
+  });
+  d.append(f);
+  d.showModal();
+}
+$("lt-add").addEventListener("click", () => openLeaveType(null));

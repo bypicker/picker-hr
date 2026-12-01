@@ -92,7 +92,7 @@ def _today_payload(conn, emp) -> dict:
         "day": {
             "workday": req["workday"],
             "holiday": ctx.holidays.get(work_date),
-            "leave": leaves.LEAVE_TYPES.get(leave["leave_type"]) if leave else None,
+            "leave": db.leave_type_labels(conn).get(leave["leave_type"]) if leave else None,
             "permissions": [{"from": p["from_time"], "to": p["to_time"]} for p in req["perms"]],
             "full_required_seconds": ctx.rules["required_seconds"],
         },

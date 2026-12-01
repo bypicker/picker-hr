@@ -277,11 +277,13 @@ async function loadMyInquiries() {
 
 // ---------- طلباتي ----------
 let leaveTypes = {};
+let leaveTypesFull = [];
 async function loadRequests() {
   if (!token) return;
   try {
     const r = await api("/api/leaves");
     leaveTypes = r.leave_types;
+    leaveTypesFull = r.types || [];
     renderRequests(r);
   } catch {}
 }
@@ -308,8 +310,12 @@ function renderRequests(r) {
   txt.append(lbl, sub);
   bal.append(big, txt);
   bal.classList.toggle("is-empty", b.available <= 0);
-  const used = Object.entries(r.used_this_year).map(([k, v]) => `${leaveTypes[k] || k}: ${v} يوم`).join(" · ");
-  $("req-used").textContent = used ? `إجازات أخرى في ${r.year}: ${used}` : "";
+  const hasBal = new Set((r.types || []).filter((t) => t.balance).map((t) => t.code));
+  const used = Object.entries(r.used_this_year).filter(([k]) => !hasBal.has(k))
+    .map(([k, v]) => `${leaveTypes[k] || k}: ${v} يوم`).join(" · ");
+  const limited = (r.types || []).filter((t) => !t.uses_annual && t.balance)
+    .map((t) => `${t.name}: متبقٍ ${fmtDays(Math.max(0, t.balance.remaining))} من ${fmtDays(t.balance.total)}`);
+  $("req-used").textContent = [...limited, used ? `إجازات أخرى في ${r.year}: ${used}` : ""].filter(Boolean).join(" · ");
   const today = isoDate(serverNow());
   for (const q of r.requests.slice(0, 8)) {
     const li = document.createElement("li");
@@ -333,6 +339,12 @@ function renderRequests(r) {
       n.textContent = q.decision_note;
       li.append(n);
     }
+    if (q.attachments && q.attachments.length) {
+      const a = document.createElement("div");
+      a.className = "req-meta";
+      a.textContent = `📎 ${q.attachments.map((x) => x.filename).join("، ")}`;
+      li.append(a);
+    }
     if (q.status === "pending" || (q.status === "approved" && q.start_date > today)) {
       const acts = document.createElement("div");
       acts.className = "req-actions";
@@ -341,6 +353,20 @@ function renderRequests(r) {
       b.textContent = "إلغاء الطلب";
       b.addEventListener("click", () => cancelRequest(q));
       acts.append(b);
+      if (q.kind === "leave") {
+        const up = document.createElement("label");
+        up.className = "btn btn-ghost btn-sm";
+        up.textContent = "إرفاق ملف";
+        const inp = document.createElement("input");
+        inp.type = "file"; inp.hidden = true; inp.accept = "application/pdf,image/jpeg,image/png,image/webp,image/heic";
+        inp.addEventListener("change", async () => {
+          if (!inp.files[0]) return;
+          try { await uploadAttachment(q.id, inp.files[0]); toast("تم إرفاق الملف"); loadRequests(); }
+          catch (e) { toast(e.message, true); }
+        });
+        up.append(inp);
+        acts.append(up);
+      }
       li.append(acts);
     }
     list.append(li);
@@ -356,6 +382,34 @@ async function cancelRequest(q) {
 const fmtDays = (n) => (Math.round(n * 2) / 2).toString();
 
 function reqKind() { return $("req-form").querySelector("[name=kind]:checked").value; }
+
+function typeHint() {
+  const f = $("req-form");
+  const t = leaveTypesFull.find((x) => x.code === f.leave_type.value);
+  const parts = [];
+  if (t) {
+    if (t.notice_days) parts.push(`تُقدَّم قبل ${t.notice_days} أيام على الأقل`);
+    if (!t.needs_approval) parts.push("تُعتمد تلقائياً ويُبلَّغ مديرك");
+    if (t.deduct_percent >= 100) parts.push("تُخصم من الراتب");
+    else if (t.deduct_percent > 0) parts.push(`يُخصم ${t.deduct_percent}% من أجر أيامها`);
+    if (t.balance && !t.uses_annual) parts.push(`المتبقي ${fmtDays(Math.max(0, t.balance.available))} من ${fmtDays(t.balance.total)}`);
+    if (t.needs_attachment) parts.push("يلزم إرفاق مستند (مثل التقرير الطبي)");
+  }
+  $("req-type-hint").textContent = parts.join(" · ");
+  $("req-attach-field").hidden = !(t && t.needs_attachment);
+}
+
+async function uploadAttachment(requestId, file) {
+  const res = await fetch(`/api/leaves/${requestId}/attachments`, {
+    method: "POST", body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream", "X-Filename": encodeURIComponent(file.name),
+               Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}));
+    throw new Error(typeof b.detail === "string" ? b.detail : "تعذّر رفع المرفق");
+  }
+}
 let previewSeq = 0;
 async function previewLeave() {
   const f = $("req-form");
@@ -391,7 +445,7 @@ function updateReqForm() {
   $("req-leave-fields").hidden = !leave;
   $("req-perm-fields").hidden = leave;
   let txt = "";
-  if (leave) { previewLeave(); return; }
+  if (leave) { typeHint(); previewLeave(); return; }
   $("req-summary").classList.remove("is-alert");
   if (f.from_time.value && f.to_time.value) {
     const [h1, m1] = f.from_time.value.split(":").map(Number), [h2, m2] = f.to_time.value.split(":").map(Number);
@@ -428,9 +482,16 @@ $("req-form").addEventListener("submit", async (ev) => {
   if (!body.start_date) { err.textContent = "حدد التاريخ"; err.hidden = false; return; }
   if (body.kind === "permission" && (!body.from_time || !body.to_time)) { err.textContent = "حدد وقت البداية والنهاية"; err.hidden = false; return; }
   try {
-    await api("/api/leaves", { method: "POST", body: JSON.stringify(body) });
+    const created = await api("/api/leaves", { method: "POST", body: JSON.stringify(body) });
+    const file = body.kind === "leave" && f.attachment.files[0];
+    if (file) {
+      try { await uploadAttachment(created.id, file); }
+      catch (e) { toast(`أُرسل الطلب، لكن تعذّر رفع المرفق: ${e.message}`, true); }
+    }
     $("req-dlg").close();
-    toast("تم إرسال الطلب — بانتظار اعتماد المدير");
+    if (!file || created.status === "approved") {
+      toast(created.status === "approved" ? "تم تسجيل الإجازة" : "تم إرسال الطلب — بانتظار اعتماد مديرك");
+    }
     loadRequests();
   } catch (e) { err.textContent = e.message; err.hidden = false; }
 });

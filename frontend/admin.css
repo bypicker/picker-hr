@@ -323,3 +323,4 @@
 .imp-note { color: #8E2A20; font-size: 12px; }
 .imp-pins { padding: 12px; border-radius: 10px; border: 2px dashed var(--coral); }
 .imp-pins ul { margin: 8px 0; }
+.privs { display: grid; gap: 6px; padding: 8px 0; }

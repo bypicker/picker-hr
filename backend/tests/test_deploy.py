@@ -121,3 +121,13 @@ def test_board_after_midnight(tc, monkeypatch):
     b = tc.get("/api/supervisor/board", headers={"Authorization": "Bearer " + login(tc, "3", "1234").json()["token"]}).json()
     assert [x["name"] for x in b["inside"]] == ["عامل"]
     assert b["not_in"] == [] and len(b["recent"]) == 1
+
+
+def test_fresh_database_has_every_migrated_column(tmp_path, monkeypatch):
+    """قاعدة جديدة (init_db مرة وحدة): كل أعمدة الترحيلات موجودة."""
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "fresh.sqlite3")
+    db.init_db()
+    with db.connect() as c:
+        for table, column, _ in db.MIGRATIONS:
+            cols = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+            assert column in cols, f"{table}.{column}"

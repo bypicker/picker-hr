@@ -9,7 +9,6 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from . import config
-from .leaves import LEAVE_TYPES
 
 DEEP_BLUE = "0C527F"
 CREAM = "F4EFE8"
@@ -97,7 +96,7 @@ def monthly_xlsx(rep: dict) -> bytes:
             if d["holiday"]:
                 notes.append(d["holiday"])
             if d["leave"]:
-                notes.append(LEAVE_TYPES.get(d["leave"]["type"], "إجازة"))
+                notes.append(rep.get("leave_types", {}).get(d["leave"]["type"], "إجازة"))
             for p in d["permissions"]:
                 notes.append(f"استئذان {p['from']}–{p['to']}")
             if d["break_over_seconds"]:

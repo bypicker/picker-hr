@@ -49,10 +49,15 @@ def plus(iso, n):
 def test_request_and_approval_flow(setup):
     tc, ids = setup
     emp, mgr = auth(tc, "3"), auth(tc, "2")
-    start = future(3)
+    # السنوية تُقدَّم قبل 7 أيام على الأقل
+    soon = (db.local_date(db.utcnow()) + timedelta(days=3)).isoformat()
+    r = tc.post("/api/leaves", json={"kind": "leave", "leave_type": "annual", "start_date": soon}, headers=emp)
+    assert r.status_code == 422 and "7 أيام" in r.json()["detail"]
+    start = future(10)
     r = tc.post("/api/leaves", json={"kind": "leave", "leave_type": "annual", "start_date": start,
                                       "end_date": plus(start, 2), "reason": "سفر"}, headers=emp)
     assert r.status_code == 200 and r.json()["status"] == "pending" and r.json()["days"] == 3
+    assert r.json()["stage"] == "manager" and r.json()["status_label"] == "بانتظار المدير المباشر"
     rid = r.json()["id"]
     # تداخل
     assert tc.post("/api/leaves", json={"kind": "leave", "start_date": plus(start, 2)}, headers=emp).status_code == 409
@@ -61,8 +66,14 @@ def test_request_and_approval_flow(setup):
     assert pend["pending_count"] == 1 and pend["requests"][0]["employee_name"] == "عامل"
     other_mgr_view = tc.get("/api/admin/leaves", headers=auth(tc, "1")).json()
     assert other_mgr_view["pending_count"] == 1
-    assert tc.post(f"/api/admin/leaves/{rid}/decision", json={"decision": "approved"}, headers=mgr).status_code == 200
-    assert tc.post(f"/api/admin/leaves/{rid}/decision", json={"decision": "rejected"}, headers=mgr).status_code == 409
+    # المدير المباشر يوافق ← ينتقل للموارد البشرية
+    r = tc.post(f"/api/admin/leaves/{rid}/decision", json={"decision": "approved"}, headers=mgr)
+    assert r.status_code == 200 and r.json()["stage"] == "hr"
+    assert tc.post(f"/api/admin/leaves/{rid}/decision", json={"decision": "rejected"}, headers=mgr).status_code == 403
+    assert tc.get("/api/admin/leaves", headers=mgr).json()["pending_count"] == 0
+    assert tc.get("/api/leaves", headers=emp).json()["requests"][0]["status_label"] == "بانتظار الموارد البشرية"
+    assert tc.post(f"/api/admin/leaves/{rid}/decision", json={"decision": "approved"}, headers=auth(tc, "1")).status_code == 200
+    assert tc.post(f"/api/admin/leaves/{rid}/decision", json={"decision": "rejected"}, headers=auth(tc, "1")).status_code == 409
     mine = tc.get("/api/leaves", headers=emp).json()["requests"][0]
     assert mine["status"] == "approved" and mine["status_label"] == "معتمد"
     # المعتمد المستقبلي يقدر الموظف يلغيه
@@ -192,7 +203,7 @@ def test_annual_balance_counts_workdays_and_blocks_overdraw(setup):
     # 8 أسابيع = 40 يوم دوام: أكبر من المتاح حتى لو انقسمت على سنتين (16 + 21 = 37)
     s2 = plus(start, 14)
     over = tc.post("/api/leaves", json={"kind": "leave", "start_date": s2, "end_date": plus(s2, 55)}, headers=emp)
-    assert over.status_code == 409 and "رصيدك المتاح" in over.json()["detail"]
+    assert over.status_code == 409 and "الرصيد المتاح" in over.json()["detail"]
     # الإجازة المرضية ما تنخصم من السنوية
     sick = tc.post("/api/leaves", json={"kind": "leave", "leave_type": "sick", "start_date": s2, "end_date": plus(s2, 27)}, headers=emp)
     assert sick.status_code == 200

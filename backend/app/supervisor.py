@@ -16,7 +16,6 @@ from fastapi import APIRouter, Depends
 from . import db, report
 from .deps import require_staff
 from .hall import hall_now, reasons
-from .leaves import LEAVE_TYPES
 from .report import scope_clause
 from .workday import ABSENT, LEFT_COMPLETE, LEFT_SHORT, ON_LEAVE, at
 
@@ -58,7 +57,7 @@ def board(me=Depends(require_staff)):
                              "completed": e["completed"], "break_seconds": e["break_seconds"]})
             elif e["status"] == ON_LEAVE:
                 lt = (e.get("leave") or {}).get("type")
-                on_leave.append({**base, "leave_type": lt, "leave_label": LEAVE_TYPES.get(lt, "إجازة")})
+                on_leave.append({**base, "leave_type": lt, "leave_label": db.leave_type_labels(conn).get(lt, "إجازة")})
         not_in.sort(key=lambda x: (not x["shift_started"], x["name"]))
 
         clause, scope_args = scope_clause(conn, me, "ev.employee_id")

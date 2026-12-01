@@ -201,6 +201,7 @@ def monthly_report(conn, year: int, month: int, now: datetime, viewer=None, with
         "through": last if last >= start else None,
         "is_current": start <= today <= end,
         "scope": "all" if dept is None else (dept or "بدون قسم"),
+        "leave_types": db.leave_type_labels(conn),
         "timezone": str(config.TIMEZONE),
         "required_hours": ctx.rules["required_hours"],
         "holidays": [{"date": k, "name": v} for k, v in sorted(ctx.holidays.items())],

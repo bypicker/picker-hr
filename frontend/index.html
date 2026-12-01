@@ -158,6 +158,7 @@
       </div>
       <div id="req-leave-fields">
         <label class="field"><span>نوع الإجازة</span><select name="leave_type"></select></label>
+        <p class="muted small" id="req-type-hint"></p>
         <div class="form-grid">
           <label class="field"><span>من تاريخ</span><input type="date" name="start_date"></label>
           <label class="field"><span>إلى تاريخ</span><input type="date" name="end_date"></label>
@@ -171,6 +172,8 @@
         </div>
         <p class="muted small">تُخصم مدة الاستئذان من ساعات دوامك في ذلك اليوم، وإذا كان في بداية الدوام فلا تُحتسب متأخراً.</p>
       </div>
+      <label class="field" id="req-attach-field" hidden><span>المرفق (PDF أو صورة، حتى 5 ميجابايت)</span>
+        <input type="file" name="attachment" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic"></label>
       <label class="field"><span>السبب (اختياري)</span><textarea name="reason" rows="2" maxlength="500"></textarea></label>
       <p class="muted small" id="req-summary"></p>
       <p class="form-error" id="req-error" hidden></p>

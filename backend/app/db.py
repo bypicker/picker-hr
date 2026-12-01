@@ -83,6 +83,40 @@ CREATE TABLE IF NOT EXISTS leave_requests (
 CREATE INDEX IF NOT EXISTS ix_leaves_emp ON leave_requests(employee_id, start_date);
 CREATE INDEX IF NOT EXISTS ix_leaves_status ON leave_requests(status);
 
+-- أنواع الإجازات (تُضبط من الإعدادات)
+CREATE TABLE IF NOT EXISTS leave_types (
+    code              TEXT PRIMARY KEY,          -- annual | emergency | sick | unpaid | other | t<n>
+    name              TEXT NOT NULL,
+    deduct_percent    REAL NOT NULL DEFAULT 0,   -- 0 = مدفوعة، 100 = تُخصم كاملة من الراتب، أو نسبة
+    uses_annual       INTEGER NOT NULL DEFAULT 0,-- 1 = تُخصم من رصيد السنوية (السنوية فقط)
+    yearly_limit      REAL,                      -- رصيد مستقل في السنة (فارغ = بلا حد)
+    notice_days       INTEGER NOT NULL DEFAULT 0,-- تُقدَّم قبلها بكم يوم
+    needs_approval    INTEGER NOT NULL DEFAULT 1,-- 0 = تُعتمد تلقائياً (مثل الاضطرارية)
+    needs_attachment  INTEGER NOT NULL DEFAULT 0,-- مثل التقرير الطبي
+    for_selected      INTEGER NOT NULL DEFAULT 0,-- 1 = امتياز لموظفين محددين فقط
+    active            INTEGER NOT NULL DEFAULT 1,
+    sort              INTEGER NOT NULL DEFAULT 0
+);
+
+-- أنواع الإجازات اللي هي امتياز لموظفين محددين
+CREATE TABLE IF NOT EXISTS employee_leave_types (
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    type_code   TEXT NOT NULL REFERENCES leave_types(code),
+    PRIMARY KEY (employee_id, type_code)
+);
+
+-- مرفقات الطلبات (تقرير طبي…) — الملف نفسه على القرص
+CREATE TABLE IF NOT EXISTS attachments (
+    id           INTEGER PRIMARY KEY,
+    request_id   INTEGER NOT NULL REFERENCES leave_requests(id),
+    filename     TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size         INTEGER NOT NULL,
+    stored_as    TEXT NOT NULL,
+    uploaded_by  INTEGER NOT NULL REFERENCES employees(id),
+    uploaded_at  TEXT NOT NULL
+);
+
 -- تعديلات رصيد الإجازة السنوية (رصيد مرحّل، تصحيح…)
 CREATE TABLE IF NOT EXISTS leave_adjustments (
     id          INTEGER PRIMARY KEY,
@@ -236,6 +270,10 @@ MIGRATIONS = [
     ("employees", "mobile", "TEXT"),
     ("employees", "must_change_pin", "INTEGER NOT NULL DEFAULT 0"),
     ("employees", "manager_id", "INTEGER"),
+    ("leave_requests", "stage", "TEXT"),                 # manager | hr (للمعلّق)
+    ("leave_requests", "manager_decided_by", "INTEGER"),
+    ("leave_requests", "manager_decided_at", "TEXT"),
+    ("leave_requests", "manager_note", "TEXT"),
     ("inquiries", "occurrence", "INTEGER"),
     ("attendance_events", "device_id", "INTEGER"),
     ("attendance_events", "location_id", "INTEGER"),
@@ -327,6 +365,10 @@ def _pin_diagnosis(raw: str) -> str:
     return ""
 
 
+def leave_type_labels(conn) -> dict[str, str]:
+    return {r["code"]: r["name"] for r in conn.execute("SELECT code, name FROM leave_types")}
+
+
 BOOTSTRAP_ERROR: str | None = None   # يظهر في /api/health ولوحة التحكم بدل ما يطيح السيرفر
 
 
@@ -360,22 +402,36 @@ def _bootstrap_admin(conn) -> None:
         BOOTSTRAP_ERROR = "تم ضبط حساب المدير من PICKER_ADMIN_RESET — احذف هذا المتغير بعد تسجيل الدخول"
 
 
+def _add_missing_columns(conn) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for table, column, ddl in MIGRATIONS:
+        if table in tables:
+            cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
 def init_db() -> None:
     with connect() as conn:
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        for table, column, ddl in MIGRATIONS:
-            if table in tables:
-                cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
-                if column not in cols:
-                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        _add_missing_columns(conn)      # قواعد قديمة: الأعمدة الجديدة قبل ما تنبني الفهارس عليها
         _migrate_roles(conn)
         conn.executescript(SCHEMA)
+        _add_missing_columns(conn)      # قاعدة جديدة: الأعمدة اللي في الترحيلات فقط
         if not conn.execute("SELECT 1 FROM exit_reasons").fetchone():
             conn.executemany(
                 "INSERT INTO exit_reasons (name, alert_minutes, counts_as_work, is_default, sort) VALUES (?,?,?,?,?)",
                 [("استراحة", 60, 0, 1, 1), ("دورة مياه", 10, 0, 0, 2), ("صلاة", 15, 0, 0, 3),
                  ("استلام مواد", 15, 1, 0, 4), ("مهمة من قائد الفريق", 30, 1, 0, 5)])
         _bootstrap_admin(conn)
+        if not conn.execute("SELECT 1 FROM leave_types").fetchone():
+            conn.executemany(
+                "INSERT INTO leave_types (code, name, deduct_percent, uses_annual, yearly_limit, notice_days,"
+                " needs_approval, needs_attachment, for_selected, sort) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [("annual", "إجازة سنوية", 0, 1, None, 7, 1, 0, 0, 1),
+                 ("emergency", "إجازة اضطرارية", 0, 0, 9, 0, 0, 0, 1, 2),
+                 ("sick", "إجازة مرضية", 0, 0, None, 0, 1, 1, 0, 3),
+                 ("unpaid", "إجازة بدون راتب", 100, 0, None, 0, 1, 0, 0, 4),
+                 ("other", "إجازة أخرى", 0, 0, None, 0, 1, 0, 0, 5)])
         if not conn.execute("SELECT 1 FROM violation_rules").fetchone():
             from .violations_seed import RULES
             conn.executemany("INSERT INTO violation_rules (grp, text, p1, p2, p3, p4, auto_key, sort) VALUES (?,?,?,?,?,?,?,?)",

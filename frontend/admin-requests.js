@@ -59,15 +59,33 @@ function renderAdminRequests() {
       card.append(el("p", "req-balance" + (after < 0 ? " alert-text" : ""),
         `الرصيد المتاح ${fmtBal(r.balance_before)} يوم ← بعد الاعتماد ${fmtBal(after)}`));
     }
+    if (r.deduct_percent) {
+      card.append(el("p", "req-meta", r.deduct_percent >= 100 ? "تُخصم أيامها من الراتب" : `يُخصم ${r.deduct_percent}% من أجر أيامها`));
+    }
+    if (r.manager_decided_by_name) {
+      card.append(el("p", "req-meta", `✓ وافق المدير المباشر: ${r.manager_decided_by_name}` + (r.manager_note ? ` — ${r.manager_note}` : "")));
+    }
     if (r.status !== "pending" && r.decided_by_name) {
       card.append(el("p", "req-meta", `${r.status_label} بواسطة ${r.decided_by_name}` + (r.decision_note ? ` — ${r.decision_note}` : "")));
+    }
+    if (r.attachments && r.attachments.length) {
+      const files = el("div", "req-files");
+      for (const a of r.attachments) {
+        const b = el("button", "btn btn-ghost btn-sm", `📎 ${a.filename}`);
+        b.type = "button";
+        b.addEventListener("click", () => openAttachment(a));
+        files.append(b);
+      }
+      card.append(files);
+    } else if (r.needs_attachment && r.status === "pending") {
+      card.append(el("p", "req-meta alert-text", "⚠️ لم يُرفق المستند المطلوب بعد"));
     }
     const acts = el("div", "req-actions");
     if (r.status === "pending") {
       if (r.is_mine) acts.append(el("span", "muted small", "طلبك — يعتمده شخص آخر"));
-      else if (!r.can_decide) acts.append(el("span", "muted small", "بانتظار اعتماد مدير الموارد البشرية"));
+      else if (!r.can_decide) acts.append(el("span", "muted small", r.status_label));
       else {
-        const b = el("button", "btn btn-secondary btn-sm", "مراجعة");
+        const b = el("button", "btn btn-secondary btn-sm", r.stage === "manager" && !r.final ? "مراجعة (المدير المباشر)" : "مراجعة");
         b.addEventListener("click", () => openDecision(r));
         acts.append(b);
       }
@@ -88,6 +106,9 @@ function openDecision(r) {
   const info = $("decide-info");
   info.replaceChildren(el("p", null, requestText(r)));
   if (r.reason) info.append(el("p", "req-reason", `"${r.reason}"`));
+  if (r.manager_decided_by_name) info.append(el("p", "req-meta", `وافق المدير المباشر: ${r.manager_decided_by_name}`));
+  if (r.stage === "manager" && r.final) info.append(el("p", "req-meta", "لم يوافق المدير المباشر بعد — اعتمادك نهائي ويتجاوز مرحلته"));
+  $("decide-approve").textContent = r.stage === "manager" && !r.final ? "موافقة وتحويل للموارد البشرية" : "اعتماد نهائي";
   $("decide-form").reset();
   $("decide-error").hidden = true;
   $("decide-dlg").showModal();
@@ -98,12 +119,24 @@ async function decide(decision) {
       method: "POST", body: JSON.stringify({ decision, note: $("decide-form").note.value.trim() || null }),
     });
     $("decide-dlg").close();
-    toast(decision === "approved" ? `تم اعتماد طلب ${deciding.employee_name}` : `تم رفض طلب ${deciding.employee_name}`);
+    const forwarded = decision === "approved" && deciding.stage === "manager" && !deciding.final;
+    toast(forwarded ? `وافقت على طلب ${deciding.employee_name} — حُوِّل للموارد البشرية`
+      : decision === "approved" ? `تم اعتماد طلب ${deciding.employee_name}` : `تم رفض طلب ${deciding.employee_name}`);
     views.requests();
   } catch (err) { $("decide-error").textContent = err.message; $("decide-error").hidden = false; }
 }
 $("decide-approve").addEventListener("click", () => decide("approved"));
 $("decide-reject").addEventListener("click", () => decide("rejected"));
+
+async function openAttachment(a) {
+  try {
+    const res = await fetch(`/api/attachments/${a.id}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error("تعذّر فتح المرفق");
+    const url = URL.createObjectURL(await res.blob());
+    window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) { toast(err.message, true); }
+}
 
 async function revoke(r) {
   if (!(await confirmDialog("إلغاء الطلب", `إلغاء ${r.type_label} لـ ${r.employee_name} (${requestText(r)})؟`, "إلغاء الطلب"))) return;

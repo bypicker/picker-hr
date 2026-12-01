@@ -217,3 +217,20 @@ def test_schedule_with_lunch_is_flagged(tc, linked, odoo):  # noqa: F811
     odoo.call("hr.employee", "write", [oid], {"resource_calendar_id": flexible_calendar(odoo)})
     res = tc.post("/api/admin/odoo/sync", headers=linked).json()
     assert res["result"]["schedule"]["lunch"] == 0 and res["log"][0]["ok"]
+
+
+def test_pin_change_reaches_odoo_and_survives_sync(tc, linked, odoo):  # noqa: F811
+    code = str(secrets.randbelow(10**8) + 5 * 10**8)
+    r = tc.post("/api/admin/employees", json={"code": code, "name": "رمز", "pin": "7391", "mobile": "0551234567"},
+                headers=linked)
+    assert r.status_code == 200, r.text
+    oid = odoo.search_read("hr.employee", [["barcode", "=", code]], ["id", "mobile_phone"])[0]
+    assert oid["mobile_phone"] == "0551234567"
+    tok = tc.post("/api/auth/login", json={"code": code, "pin": "7391"}).json()["token"]
+    ch = tc.post("/api/auth/pin", json={"current_pin": "7391", "new_pin": "9182"},
+                 headers={"Authorization": f"Bearer {tok}"})
+    assert ch.status_code == 200, ch.text
+    assert odoo.call("hr.employee", "read", [oid["id"]], ["pin"])[0]["pin"] == "9182"
+    tc.post("/api/admin/odoo/sync", headers=linked)          # المزامنة ما ترجّع الرمز القديم
+    assert tc.post("/api/auth/login", json={"code": code, "pin": "9182"}).status_code == 200
+    assert tc.post("/api/auth/login", json={"code": code, "pin": "7391"}).status_code == 401

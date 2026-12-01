@@ -305,3 +305,21 @@
 .rules-tbl .rule-step { white-space: normal; max-width: 140px; }
 .rules-tbl tr.is-off { opacity: .45; }
 .rule-auto { color: var(--deep-blue); font-size: 11px; font-weight: 600; }
+/* استيراد الموظفين */
+.emp-head-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.imp-dlg { max-width: 920px; width: calc(100% - 32px); }
+.imp { display: grid; gap: 12px; }
+.imp h2 { margin: 0; }
+.imp-sum { display: flex; flex-wrap: wrap; gap: 8px; }
+.imp-chip { font-weight: 600; font-size: 14px; padding: 4px 12px; border-radius: 999px; background: var(--cream); }
+.imp-chip.c-new { background: var(--deep-blue); color: var(--white); }
+.imp-chip.c-err { background: #FBE9E6; color: #8E2A20; }
+.imp-scroll { max-height: 46vh; overflow: auto; border: 1px solid var(--beige); border-radius: 10px; }
+.imp-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.imp-tbl th { position: sticky; top: 0; background: var(--cream); text-align: start; padding: 8px; }
+.imp-tbl td { padding: 6px 8px; border-top: 1px solid var(--cream); }
+.imp-tbl tr.a-error td { background: #FBE9E6; }
+.imp-tbl tr.a-skip td { color: var(--muted); }
+.imp-note { color: #8E2A20; font-size: 12px; }
+.imp-pins { padding: 12px; border-radius: 10px; border: 2px dashed var(--coral); }
+.imp-pins ul { margin: 8px 0; }

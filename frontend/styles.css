@@ -372,3 +372,8 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .inq-rule-hint { margin: 6px 0 0; font-size: 13px; color: var(--deep-blue); font-weight: 600; min-height: 1em; }
 .inq-create select optgroup { font-weight: 700; }
 .sug-pen { font-size: 12px; color: var(--deep-blue); font-weight: 600; }
+.pin-dlg { max-width: 400px; }
+.pin-form { display: grid; gap: 12px; }
+.pin-form h2 { margin: 0; }
+.pin-form p { margin: 0; }
+.pin-form input { font: inherit; font-size: 18px; padding: 10px 12px; border-radius: var(--radius-sm); border: 2px solid var(--beige); width: 100%; letter-spacing: .2em; text-align: center; }

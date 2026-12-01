@@ -309,3 +309,42 @@ function pickReason(reasons, title = "سبب الخروج") {
     dlg.showModal();
   });
 }
+
+/** تغيير الرمز الإجباري (أول دخول بعد الاستيراد، أو بعد ما تعيّنه الموارد البشرية). ما ينقفل إلا بعد التغيير. */
+function requirePinChange(api, onDone) {
+  if (document.getElementById("pin-dlg")?.open) return;
+  let d = document.getElementById("pin-dlg");
+  if (!d) {
+    d = document.createElement("dialog");
+    d.id = "pin-dlg";
+    d.className = "dialog pin-dlg";
+    d.setAttribute("dir", "rtl");
+    d.addEventListener("cancel", (e) => e.preventDefault());   // Esc ما يقفله
+    document.body.append(d);
+  }
+  d.innerHTML = `
+    <form class="pin-form" autocomplete="off">
+      <h2>غيّر رمزك السري</h2>
+      <p class="muted small">رمزك الحالي مؤقت (آخر 4 أرقام من جوالك أو رمز من الموارد البشرية). اختر رمز تحفظه أنت بس — 4 إلى 8 أرقام، مو من جوالك ولا سهل مثل 1234.</p>
+      <label class="field"><span>الرمز الحالي</span><input name="cur" type="password" inputmode="numeric" required minlength="4" maxlength="12"></label>
+      <label class="field"><span>الرمز الجديد</span><input name="new1" type="password" inputmode="numeric" required minlength="4" maxlength="8" autocomplete="new-password"></label>
+      <label class="field"><span>أعد كتابة الرمز الجديد</span><input name="new2" type="password" inputmode="numeric" required minlength="4" maxlength="8" autocomplete="new-password"></label>
+      <p class="form-error" hidden></p>
+      <button class="btn btn-primary btn-block">حفظ الرمز الجديد</button>
+    </form>`;
+  const f = d.querySelector("form"), err = d.querySelector(".form-error");
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    err.hidden = true;
+    if (f.new1.value !== f.new2.value) { err.textContent = "الرمزين الجديدين مو متطابقين"; err.hidden = false; return; }
+    const b = f.querySelector("button"); b.disabled = true;
+    try {
+      const res = await api("/api/auth/pin", { method: "POST", body: JSON.stringify({ current_pin: f.cur.value, new_pin: f.new1.value }) });
+      d.close();
+      toast("تم تغيير رمزك ✓");
+      onDone(res);
+    } catch (e) { err.textContent = e.message; err.hidden = false; b.disabled = false; }
+  });
+  d.showModal();
+  f.cur.focus();
+}

@@ -144,7 +144,7 @@ def _parse_utc(s: str) -> datetime:
 # الموظفين: أودو → المنصة
 # ======================================================
 
-EMP_FIELDS = ["name", "barcode", "pin", "department_id", "job_title", "work_email", "active"]
+EMP_FIELDS = ["name", "barcode", "pin", "department_id", "job_title", "work_email", "mobile_phone", "active"]
 
 
 def sync_employees(conn, odoo: Odoo) -> dict:
@@ -164,7 +164,7 @@ def sync_employees(conn, odoo: Odoo) -> dict:
             local = conn.execute("SELECT * FROM employees WHERE code = ? AND odoo_employee_id IS NULL",
                                  (code,)).fetchone()
         vals = {"name": r["name"], "code": code, "department": dept, "job_title": r["job_title"] or None,
-                "email": r["work_email"] or None, "active": 1 if r["active"] else 0,
+                "email": r["work_email"] or None, "mobile": r["mobile_phone"] or None, "active": 1 if r["active"] else 0,
                 "odoo_employee_id": r["id"]}
         clash = conn.execute("SELECT id FROM employees WHERE code = ? AND id != ?",
                              (code, local["id"] if local else -1)).fetchone()
@@ -229,6 +229,7 @@ def push_employee(conn, employee_id: int, pin: str | None = None) -> int:
 def _push_new(conn, odoo: Odoo, employee_id: int, pin: str | None = None) -> int:
     e = conn.execute("SELECT * FROM employees WHERE id = ?", (employee_id,)).fetchone()
     vals = {"name": e["name"], "job_title": e["job_title"] or False, "work_email": e["email"] or False,
+            "mobile_phone": e["mobile"] or False,
             "department_id": _department_id(odoo, e["department"]), "active": bool(e["active"])}
     if not e["code"].startswith("odoo-"):
         vals["barcode"] = e["code"]

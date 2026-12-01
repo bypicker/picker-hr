@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from fastapi.responses import Response
 
-from . import admin_api, config, db, export, geo, hall, inquiries, leaves, notify, odoo_sync, report, supervisor, throttle, workday
+from . import admin_api, config, db, export, geo, hall, importer, inquiries, leaves, notify, odoo_sync, report, supervisor, throttle, workday
 from .deps import bearer as _bearer, current_device, current_session, require_admin
 from .attendance import ACTIONS, InvalidTransition, summarize
 
@@ -51,6 +51,7 @@ app.include_router(notify.router)
 app.include_router(hall.router)
 app.include_router(supervisor.router)
 app.include_router(inquiries.router)
+app.include_router(importer.router)
 
 
 class LoginIn(BaseModel):
@@ -70,7 +71,8 @@ class PunchIn(BaseModel):
 def _employee_out(emp) -> dict:
     return {"id": emp["id"], "code": emp["code"], "name": emp["name"], "job_title": emp["job_title"],
             "role": emp["role"], "allow_mobile": bool(emp["allow_mobile"]),
-            "department": emp["department"], "scope": emp["scope"], "email": emp["email"]}
+            "department": emp["department"], "scope": emp["scope"], "email": emp["email"],
+            "must_change_pin": bool(emp["must_change_pin"])}
 
 
 def _today_payload(conn, emp) -> dict:
@@ -118,6 +120,42 @@ def login(body: LoginIn, request: Request):
         emp = _verify(conn, body, ("ip", request.client.host if request.client else "?"), 20)
         token = db.create_session(conn, emp["id"])
     return {"token": token, "employee": _employee_out(emp)}
+
+
+class PinChangeIn(BaseModel):
+    current_pin: str = Field(min_length=4, max_length=12)
+    new_pin: str = Field(min_length=4, max_length=12)
+
+
+@app.post("/api/auth/pin")
+def change_pin(body: PinChangeIn, request: Request, authorization: str = Header(default=""),
+               emp=Depends(current_session)):
+    """الموظف يغيّر رمزه (إجباري أول مرة بعد الاستيراد أو بعد ما تعيّنه الموارد البشرية)."""
+    if emp["session_device_id"] is not None:
+        raise HTTPException(403, "غيّر رمزك من جوالك، مو من جهاز البصمة")
+    with db.connect() as conn:
+        _verify(conn, LoginIn(code=emp["code"], pin=body.current_pin),
+                ("ip", request.client.host if request.client else "?"), 20)
+        problem = db.pin_problem(emp, body.new_pin)
+        if problem:
+            raise HTTPException(422, problem)
+        if body.new_pin == body.current_pin:
+            raise HTTPException(422, "اختر رمز مختلف عن الحالي")
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            db.set_pin(conn, emp["id"], body.new_pin)   # يطلع من كل الأجهزة
+            if odoo_sync.enabled(conn):   # أودو هو المرجع: لو ما وصله الرمز، المزامنة ترجّع القديم
+                odoo_sync.push_employee(conn, emp["id"], body.new_pin)
+            token = db.create_session(conn, emp["id"])
+            conn.execute("COMMIT")
+        except odoo_sync.OdooError as exc:
+            conn.execute("ROLLBACK")
+            raise HTTPException(502, f"تعذّر حفظ الرمز في أودو: {exc}")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        fresh = conn.execute("SELECT * FROM employees WHERE id = ?", (emp["id"],)).fetchone()
+    return {"token": token, "employee": _employee_out(fresh)}
 
 
 @app.post("/api/auth/logout")

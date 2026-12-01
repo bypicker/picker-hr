@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS employees (
     annual_leave_days REAL,                     -- رصيد الإجازة السنوية (فارغ = الافتراضي)
     email            TEXT,                      -- للإشعارات بالإيميل (اختياري)
     odoo_employee_id INTEGER,                   -- hr.employee.id في أودو
+    mobile           TEXT,                      -- جوال الموظف (الرمز الأول = آخر 4 أرقام منه)
+    must_change_pin  INTEGER NOT NULL DEFAULT 0,  -- 1 = لازم يغيّر رمزه أول ما يدخل
     active           INTEGER NOT NULL DEFAULT 1
 );
 
@@ -229,6 +231,8 @@ MIGRATIONS = [
     ("holidays", "source", "TEXT NOT NULL DEFAULT 'local'"),
     ("holidays", "odoo_id", "INTEGER"),
     ("inquiries", "violation_rule_id", "INTEGER"),
+    ("employees", "mobile", "TEXT"),
+    ("employees", "must_change_pin", "INTEGER NOT NULL DEFAULT 0"),
     ("inquiries", "occurrence", "INTEGER"),
     ("attendance_events", "device_id", "INTEGER"),
     ("attendance_events", "location_id", "INTEGER"),
@@ -381,10 +385,28 @@ def create_employee(conn, code: str, name: str, pin: str, job_title: str | None 
     return cur.lastrowid
 
 
-def set_pin(conn, employee_id: int, pin: str) -> None:
+WEAK_PINS = {"0000", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999",
+             "1234", "4321", "1122", "1212", "0123", "9876", "123456", "654321", "000000", "111111"}
+
+
+def pin_problem(emp, new_pin: str) -> str | None:
+    """قواعد الرمز الجديد اللي يختاره الموظف."""
+    if not new_pin.isdigit() or not 4 <= len(new_pin) <= 8:
+        return "الرمز من 4 إلى 8 أرقام"
+    if new_pin in WEAK_PINS or len(set(new_pin)) == 1:
+        return "الرمز سهل التخمين — اختر غيره"
+    mobile = "".join(ch for ch in (emp["mobile"] or "") if ch.isdigit())
+    if mobile and new_pin in mobile:
+        return "لا تستخدم أرقام من جوالك"
+    if new_pin == emp["code"]:
+        return "لا تستخدم رقمك الوظيفي"
+    return None
+
+
+def set_pin(conn, employee_id: int, pin: str, *, must_change: bool = False) -> None:
     salt = secrets.token_hex(16)
-    conn.execute("UPDATE employees SET pin_salt = ?, pin_hash = ? WHERE id = ?",
-                 (salt, _hash_pin(pin, salt), employee_id))
+    conn.execute("UPDATE employees SET pin_salt = ?, pin_hash = ?, must_change_pin = ? WHERE id = ?",
+                 (salt, _hash_pin(pin, salt), 1 if must_change else 0, employee_id))
     conn.execute("DELETE FROM sessions WHERE employee_id = ?", (employee_id,))  # خروج من كل الأجهزة
 
 

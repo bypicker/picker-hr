@@ -37,6 +37,7 @@ function showLogin() {
 
 function enter(employee) {
   me = employee;
+  if (me.must_change_pin) requirePinChange(api, (res) => { token = res.token; store.set(token); me = res.employee; });
   $("me-name").textContent = me.name;
   $("login-view").hidden = true; $("board-view").hidden = false;
   $("logout").hidden = false; $("sound-btn").hidden = false;

@@ -108,6 +108,7 @@ function openEmployee(emp) {
   f.hire_date.value = v.hire_date || "";
   f.annual_leave_days.value = v.annual_leave_days ?? "";
   f.email.value = v.email || "";
+  f.mobile.value = v.mobile || "";
   f.annual_leave_days.placeholder = `الافتراضي ${settings.rules.annual_leave_days}`;
   $("emp-balance").hidden = !emp;
   if (emp) loadEmpBalance(emp.id);
@@ -185,6 +186,7 @@ $("emp-form").addEventListener("submit", async (ev) => {
     hire_date: f.hire_date.value || null,
     annual_leave_days: f.annual_leave_days.value === "" ? null : Number(f.annual_leave_days.value),
     email: f.email.value.trim() || null,
+    mobile: f.mobile.value.trim() || null,
     odoo_employee_id: editingEmp?.odoo_employee_id ?? null,
     active: editingEmp ? f.active.checked : true,
     pin: f.pin.value.trim() || null,

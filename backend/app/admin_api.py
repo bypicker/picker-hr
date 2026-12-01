@@ -253,7 +253,7 @@ def reset_device(device_id: int):
 # ---------- الموظفين ----------
 
 EMP_FIELDS = ("id, code, name, job_title, department, role, allow_mobile, scope, shift_id,"
-              " hire_date, annual_leave_days, email, odoo_employee_id, active")
+              " hire_date, annual_leave_days, email, mobile, odoo_employee_id, active")
 
 
 class EmployeeIn(BaseModel):
@@ -268,6 +268,7 @@ class EmployeeIn(BaseModel):
     hire_date: date | None = None
     annual_leave_days: float | None = Field(default=None, ge=0, le=90)   # فارغ = الافتراضي
     email: str | None = Field(default=None, max_length=120, pattern=r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    mobile: str | None = Field(default=None, max_length=20, pattern=r"^$|^\+?[\d\s-]{7,20}$")
     odoo_employee_id: int | None = None
     active: bool = True
     pin: str | None = Field(default=None, pattern=r"^\d{4,12}$")  # إجباري عند الإضافة فقط
@@ -349,9 +350,10 @@ def create_employee(body: EmployeeIn, me=Depends(require_hr)):
                 conn, body.code, body.name.strip(), body.pin, body.job_title or None, body.odoo_employee_id,
                 department=(body.department or "").strip() or None, role=body.role,
                 allow_mobile=body.allow_mobile, scope=body.scope, shift_id=body.shift_id)
-            conn.execute("UPDATE employees SET hire_date = ?, annual_leave_days = ?, email = ? WHERE id = ?",
+            conn.execute("UPDATE employees SET hire_date = ?, annual_leave_days = ?, email = ?, mobile = ?,"
+                         " must_change_pin = 1 WHERE id = ?",
                          (body.hire_date.isoformat() if body.hire_date else None, body.annual_leave_days,
-                          (body.email or "").strip() or None, eid))
+                          (body.email or "").strip() or None, (body.mobile or "").strip() or None, eid))
             _odoo(lambda: odoo_sync.push_employee(conn, eid, body.pin))   # أودو أولاً، وإلا نلغي
             conn.execute("COMMIT")
         except sqlite3.IntegrityError:
@@ -378,13 +380,14 @@ def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
         values["active"] = 1 if body.active else 0
         values["hire_date"] = body.hire_date.isoformat() if body.hire_date else None
         values["email"] = (body.email or "").strip() or None
+        values["mobile"] = (body.mobile or "").strip() or None
         if values.get("odoo_employee_id") is None:
             values.pop("odoo_employee_id", None)   # لا نفك الربط بالغلط
         conn.execute("BEGIN IMMEDIATE")
         try:
             _update(conn, "employees", employee_id, values)
-            if body.pin:
-                db.set_pin(conn, employee_id, body.pin)
+            if body.pin:   # رمز تعيّنه الموارد البشرية ← الموظف يغيّره أول ما يدخل
+                db.set_pin(conn, employee_id, body.pin, must_change=employee_id != me["id"])
             _odoo(lambda: odoo_sync.push_employee(conn, employee_id, body.pin))
             conn.execute("COMMIT")
         except sqlite3.IntegrityError:

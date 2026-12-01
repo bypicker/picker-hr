@@ -20,6 +20,9 @@ function accept(payload) {
   setTZ(payload.timezone);
   clockOffset = new Date(payload.server_time).getTime() - Date.now();
   render();
+  if (payload.employee && payload.employee.must_change_pin) {
+    requirePinChange(api, (res) => { token = res.token; store.set(token); refresh(); });
+  }
 }
 
 // ---------- الموقع ----------

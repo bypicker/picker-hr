@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 import hmac
 import secrets
 import sqlite3
@@ -298,9 +299,30 @@ def _migrate_roles(conn) -> None:
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
+_JUNK = set('"\'`«»“”‘’')
+
+
 def ascii_digits(value: str | None) -> str:
-    """الأرقام العربية (٤٨٢٦) والفارسية ← 4826، وبدون مسافات."""
-    return (value or "").translate(_DIGITS).strip()
+    """الأرقام العربية (٤٨٢٦) والفارسية ← 4826، وبدون مسافات ولا حروف مخفية
+    (علامات اتجاه النص اللي يضيفها الكيبورد العربي، المسافات الخاصة، علامات التنصيص)."""
+    out = []
+    for ch in (value or "").translate(_DIGITS):
+        if ch in _JUNK or ch.isspace() or unicodedata.category(ch) in ("Cf", "Cc", "Zs", "Zl", "Zp"):
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+def _pin_diagnosis(raw: str) -> str:
+    """وصف المشكلة في الرمز بدون كشفه."""
+    clean = ascii_digits(raw)
+    bad = [ch for ch in clean if not ("0" <= ch <= "9")]
+    if bad:
+        kinds = "حروف" if any(ch.isalpha() for ch in bad) else "رموز"
+        return f"فيه {len(bad)} {kinds} غير الأرقام"
+    if not 4 <= len(clean) <= 12:
+        return f"طوله {len(clean)} أرقام"
+    return ""
 
 
 BOOTSTRAP_ERROR: str | None = None   # يظهر في /api/health ولوحة التحكم بدل ما يطيح السيرفر
@@ -319,7 +341,11 @@ def _bootstrap_admin(conn) -> None:
         BOOTSTRAP_ERROR = "ناقص PICKER_ADMIN_CODE أو PICKER_ADMIN_PIN في إعدادات السيرفر"
         return
     if not pin.isascii() or not pin.isdigit() or not 4 <= len(pin) <= 12:
-        BOOTSTRAP_ERROR = "PICKER_ADMIN_PIN لازم يكون أرقام فقط (من 4 إلى 12 رقم) — عدّله في إعدادات السيرفر"
+        BOOTSTRAP_ERROR = (f"PICKER_ADMIN_PIN لازم يكون أرقام فقط (من 4 إلى 12 رقم) — "
+                           f"{_pin_diagnosis(config.BOOTSTRAP_PIN)}. عدّله في إعدادات السيرفر")
+        return
+    if not code.isascii() or not code.isdigit():
+        BOOTSTRAP_ERROR = "PICKER_ADMIN_CODE لازم يكون أرقام فقط — عدّله في إعدادات السيرفر"
         return
     create_employee(conn, code, (config.BOOTSTRAP_NAME or "").strip() or "الموارد البشرية", pin,
                     role="hr", scope="all", department="الموارد البشرية")

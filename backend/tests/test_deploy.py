@@ -77,12 +77,13 @@ def test_bootstrap_admin_only_on_empty_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "BOOTSTRAP_PIN", "12ab")
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "c.sqlite3")
     db.init_db()
-    assert db.BOOTSTRAP_ERROR and "PICKER_ADMIN_PIN" in db.BOOTSTRAP_ERROR
+    assert db.BOOTSTRAP_ERROR and "PICKER_ADMIN_PIN" in db.BOOTSTRAP_ERROR and "2 حروف" in db.BOOTSTRAP_ERROR
+    assert "12ab" not in db.BOOTSTRAP_ERROR                     # ما يكشف الرمز
     with db.connect() as c:
         assert c.execute("SELECT COUNT(*) FROM employees").fetchone()[0] == 0
     # أرقام عربية تنقبل، والدخول بأي نوع أرقام
     monkeypatch.setattr(config, "BOOTSTRAP_CODE", "٠٠٠١")
-    monkeypatch.setattr(config, "BOOTSTRAP_PIN", "٤٨٢٦١٥")
+    monkeypatch.setattr(config, "BOOTSTRAP_PIN", '\u200f"٤٨٢٦١٥"\u00a0')   # علامة اتجاه + تنصيص + مسافة خاصة
     db.init_db()
     assert db.BOOTSTRAP_ERROR is None
     with db.connect() as c:

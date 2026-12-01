@@ -31,7 +31,7 @@ const mins = (m) => (m < 60 ? `${m}` : `${Math.floor(m / 60)}:${String(m % 60).p
 
 function renderHall() {
   setHallBadge(hall.totals.overdue);
-  $("hall-meta").textContent = `${hall.scope === "all" ? "كل الشركة" : "قسم " + hall.scope} · يتحدث تلقائياً كل 15 ثانية · آخر تحديث ${fmtTime(new Date(hall.server_time))}`;
+  $("hall-meta").textContent = `${scopeText(hall.scope)} · يتحدث تلقائياً كل 15 ثانية · آخر تحديث ${fmtTime(new Date(hall.server_time))}`;
 
   const sum = $("hall-sum");
   sum.replaceChildren();

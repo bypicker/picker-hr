@@ -3,6 +3,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import link_managers
 from app import config, db, notify
 from app.attendance import summarize
 from app.workday import at
@@ -22,6 +23,7 @@ def setup(tmp_path, monkeypatch):
             "acc": db.create_employee(c, "4", "محاسب", "1234", department="المالية"),
         }
         r = {x["name"]: x["id"] for x in c.execute("SELECT id, name FROM exit_reasons")}
+        link_managers(c)
     from app.main import app
     with TestClient(app) as client:
         yield client, ids, r

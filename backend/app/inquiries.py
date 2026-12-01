@@ -22,7 +22,7 @@ from . import config, db, notify, report
 from .attendance import outside_intervals
 from .deps import current_session, require_hr, require_hr_manager, require_staff
 from .hall import _in_scope
-from .report import visible_department
+from .report import scope_clause
 from .workday import ABSENT, LEFT_SHORT, at, is_workday, load_context
 
 router = APIRouter()
@@ -358,27 +358,23 @@ def create(body: InquiryIn, me=Depends(require_staff)):
 @router.get("/api/inquiries")
 def list_inquiries(status: Literal["open", "awaiting_reply", "replied", "decided", "all"] = Query(default="open"),
                    employee_id: int | None = None, me=Depends(require_staff)):
-    dept = visible_department(me)
-    sql, args = SELECT + " WHERE q.employee_id != ?", [me["id"]]
-    if dept is not None:
-        sql += " AND COALESCE(e.department, '') = ?"
-        args.append(dept)
-    if status == "open":
-        sql += " AND q.status IN ('awaiting_reply', 'replied')"
-    elif status != "all":
-        sql += " AND q.status = ?"
-        args.append(status)
-    if employee_id:
-        sql += " AND q.employee_id = ?"
-        args.append(employee_id)
-    sql += " ORDER BY q.created_at DESC LIMIT 300"
     now = db.utcnow()
     with db.connect() as conn:
+        clause, scope_args = scope_clause(conn, me, "q.employee_id")
+        sql, args = SELECT + " WHERE q.employee_id != ?" + clause, [me["id"], *scope_args]
+        if status == "open":
+            sql += " AND q.status IN ('awaiting_reply', 'replied')"
+        elif status != "all":
+            sql += " AND q.status = ?"
+            args.append(status)
+        if employee_id:
+            sql += " AND q.employee_id = ?"
+            args.append(employee_id)
+        sql += " ORDER BY q.created_at DESC LIMIT 300"
         rows = [_out(conn, r, me, now) for r in conn.execute(sql, args)]
         counts = {k: v for k, v in conn.execute(
-            "SELECT q.status, COUNT(*) FROM inquiries q JOIN employees e ON e.id = q.employee_id"
-            " WHERE q.employee_id != ?" + (" AND COALESCE(e.department, '') = ?" if dept is not None else "") +
-            " GROUP BY q.status", [me["id"]] + ([dept] if dept is not None else []))}
+            "SELECT q.status, COUNT(*) FROM inquiries q WHERE q.employee_id != ?" + clause + " GROUP BY q.status",
+            [me["id"], *scope_args])}
     return {"inquiries": rows, "counts": counts, "categories": CATEGORIES, "decisions": DECISIONS}
 
 

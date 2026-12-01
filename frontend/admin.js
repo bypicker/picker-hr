@@ -139,7 +139,7 @@ function renderAttendance() {
   const d = new Date(report.work_date + "T12:00:00");
   $("day-title").textContent = report.is_today ? "حضور اليوم" : "سجل الحضور";
   const shifts = report.shifts.map((s) => `${s.name} ${s.start_time}`).join("، ");
-  const scope = report.scope === "all" ? "" : ` · قسم ${report.scope}`;
+  const scope = report.scope === "all" ? "" : ` · ${scopeText(report.scope)}`;
   const dayKind = report.holiday ? ` · عطلة رسمية: ${report.holiday}` : !report.is_workday ? " · عطلة أسبوعية" : "";
   $("day-meta").textContent = `${fmtDate(d)}${scope}${dayKind} · المطلوب ${reqHours()} ساعات عمل · ${shifts}`;
   $("day-input").value = report.work_date;

@@ -38,7 +38,7 @@ for (const c of document.querySelectorAll("[data-req-filter]")) {
 }
 
 function renderAdminRequests() {
-  $("req-scope").textContent = isHR(me) || me.scope === "all" ? "كل الشركة" : `قسم ${me.department || "—"}`;
+  $("req-scope").textContent = isHR(me) || me.scope === "all" ? "كل الشركة" : "فريقك: من يتبعونك في التسلسل";
   const box = $("admin-req-list");
   box.replaceChildren();
   const list = reqData.requests;
@@ -172,7 +172,7 @@ views.monthly = async function loadMonthly() {
 function renderMonthly() {
   const r = monthly;
   $("m-title").textContent = `التقرير الشهري — ${MONTHS[r.month - 1]} ${r.year}`;
-  const scope = r.scope === "all" ? "كل الشركة" : `قسم ${r.scope}`;
+  const scope = scopeText(r.scope);
   $("m-meta").textContent = r.through
     ? `${scope} · من ${fmtShortDate(r.start)} إلى ${fmtShortDate(r.through)}${r.is_current ? " (الشهر جارٍ — لا يُحتسب اليوم الحالي غياباً أو نقصاً)" : ""}`
     : `${scope} · الشهر لم يبدأ بعد`;

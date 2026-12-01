@@ -234,3 +234,23 @@ def test_pin_change_reaches_odoo_and_survives_sync(tc, linked, odoo):  # noqa: F
     tc.post("/api/admin/odoo/sync", headers=linked)          # المزامنة ما ترجّع الرمز القديم
     assert tc.post("/api/auth/login", json={"code": code, "pin": "9182"}).status_code == 200
     assert tc.post("/api/auth/login", json={"code": code, "pin": "7391"}).status_code == 401
+
+
+def test_direct_manager_syncs_both_ways(tc, linked, odoo):  # noqa: F811
+    base = secrets.randbelow(10**7) + 6 * 10**8
+    hr = linked
+    boss = tc.post("/api/admin/employees", json={"code": str(base), "name": "مدير", "pin": "7391", "role": "manager"},
+                   headers=hr).json()
+    w = tc.post("/api/admin/employees", json={"code": str(base + 1), "name": "عامل", "pin": "7391",
+                                              "manager_id": boss["id"]}, headers=hr)
+    assert w.status_code == 200, w.text
+    o = {e["barcode"]: e for e in odoo.search_read("hr.employee", [["barcode", "in", [str(base), str(base + 1)]]],
+                                                    ["id", "barcode", "parent_id"])}
+    assert o[str(base + 1)]["parent_id"][0] == o[str(base)]["id"]               # المنصة ← أودو
+    other = tc.post("/api/admin/employees", json={"code": str(base + 2), "name": "مدير ثاني", "pin": "7391",
+                                                  "role": "manager"}, headers=hr).json()
+    oid_other = odoo.search_read("hr.employee", [["barcode", "=", str(base + 2)]], ["id"])[0]["id"]
+    odoo.call("hr.employee", "write", [o[str(base + 1)]["id"]], {"parent_id": oid_other})   # تغيّر في أودو
+    tc.post("/api/admin/odoo/sync", headers=hr)
+    with db.connect() as c:
+        assert c.execute("SELECT manager_id FROM employees WHERE code = ?", (str(base + 1),)).fetchone()[0] == other["id"]

@@ -17,7 +17,7 @@ from . import db
 from . import notify
 from .balances import LeaveCalendar, balance
 from .deps import current_session, require_admin, require_hr
-from .report import visible_department
+from .report import scope_clause, visible_ids
 from .workday import minutes_between
 
 router = APIRouter()
@@ -233,19 +233,15 @@ def cancel_request(request_id: int, emp=Depends(current_session)):
 
 @router.get("/api/admin/leaves")
 def admin_requests(status: Literal["pending", "all"] = Query(default="pending"), me=Depends(require_admin)):
-    dept = visible_department(me)
-    sql = ("SELECT r.*, e.name AS employee_name, e.code AS employee_code, e.department,"
-           " d.name AS decided_by_name FROM leave_requests r JOIN employees e ON e.id = r.employee_id"
-           " LEFT JOIN employees d ON d.id = r.decided_by WHERE 1=1")
-    args: list = []
-    if dept is not None:
-        sql += " AND COALESCE(e.department, '') = ?"
-        args.append(dept)
-    if status == "pending":
-        sql += " AND r.status = 'pending' ORDER BY r.start_date"
-    else:
-        sql += " ORDER BY r.created_at DESC LIMIT 200"
     with db.connect() as conn:
+        clause, args = scope_clause(conn, me, "r.employee_id")
+        sql = ("SELECT r.*, e.name AS employee_name, e.code AS employee_code, e.department,"
+               " d.name AS decided_by_name FROM leave_requests r JOIN employees e ON e.id = r.employee_id"
+               " LEFT JOIN employees d ON d.id = r.decided_by WHERE 1=1" + clause)
+        if status == "pending":
+            sql += " AND r.status = 'pending' ORDER BY r.start_date"
+        else:
+            sql += " ORDER BY r.created_at DESC LIMIT 200"
         cal = LeaveCalendar(conn)
         rows = []
         for r in conn.execute(sql, args).fetchall():
@@ -256,10 +252,8 @@ def admin_requests(status: Literal["pending", "all"] = Query(default="pending"),
                 b = balance(conn, emp, int(r["start_date"][:4]), cal, exclude_request_id=r["id"])
                 row["balance_before"] = b["available"]     # المتاح قبل هذا الطلب
             rows.append(row)
-        pending_sql = ("SELECT COUNT(*) FROM leave_requests r JOIN employees e ON e.id = r.employee_id"
-                       " WHERE r.status = 'pending' AND r.employee_id != ?"
-                       + (" AND COALESCE(e.department, '') = ?" if dept is not None else ""))
-        pending = conn.execute(pending_sql, [me["id"]] + ([dept] if dept is not None else [])).fetchone()[0]
+        pending = conn.execute("SELECT COUNT(*) FROM leave_requests r WHERE r.status = 'pending'"
+                               " AND r.employee_id != ?" + clause, [me["id"], *args]).fetchone()[0]
     return {"requests": rows, "pending_count": pending, "leave_types": LEAVE_TYPES}
 
 
@@ -268,8 +262,8 @@ def decide(request_id: int, body: DecisionIn, me=Depends(require_admin)):
     with db.connect() as conn:
         r = conn.execute("SELECT r.*, e.department FROM leave_requests r JOIN employees e ON e.id = r.employee_id"
                          " WHERE r.id = ?", (request_id,)).fetchone()
-        dept = visible_department(me)
-        if r is None or (dept is not None and (r["department"] or "") != dept):
+        ids = visible_ids(conn, me) if r is not None else None
+        if r is None or (ids is not None and r["employee_id"] not in ids):
             raise HTTPException(404, "الطلب غير موجود")
         if r["employee_id"] == me["id"]:
             raise HTTPException(403, "لا يمكنك اعتماد طلبك بنفسك")

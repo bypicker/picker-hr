@@ -119,3 +119,24 @@ def test_cannot_archive_yourself_or_touch_manager(tc):
     assert rows["1002"]["action"] == "error" and "حسابك" in rows["1002"]["errors"][0]
     assert rows["0007"]["action"] == "error"
     assert tc.get("/api/admin/employees", headers=auth(tc, "1002")).status_code == 200   # ما انطرد
+
+
+def test_import_links_direct_managers(tc):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "نشط"
+    ws.append(["الرقم الوظيفي", "اسم الموظف (بالعربية)", "الرقم الشخصي", "المدير المباشر"])
+    ws.append(["0003", "نورة سعد آل ماطر", "0551000001", "0001"])        # مديرها في صف بعدها
+    ws.append(["9001", "عامل أول", "0551000002", "0003"])                  # بالرقم الوظيفي
+    ws.append(["9002", "عامل ثاني", "0551000003", "نوره سعد ال ماطر"])     # بالاسم (بإملاء مختلف)
+    ws.append(["9003", "عامل ثالث", "0551000004", "شخص غير موجود"])
+    ws.append(["0001", "المدير التنفيذي", "0551000005", "0001"])           # نفسه
+    buf = io.BytesIO()
+    wb.save(buf)
+    r = tc.post("/api/admin/import/employees?dry_run=false", content=buf.getvalue(), headers=auth(tc, "1")).json()
+    warn = {x["code"]: " ".join(x["warnings"]) for x in r["rows"]}
+    assert "غير موجود" in warn["9003"] and "نفسه" in warn["0001"]
+    with db.connect() as c:
+        m = {row["code"]: row["mgr"] for row in c.execute(
+            "SELECT e.code, m.code AS mgr FROM employees e LEFT JOIN employees m ON m.id = e.manager_id")}
+    assert (m["0003"], m["9001"], m["9002"], m["9003"], m["0001"]) == ("0001", "0003", "0003", None, None)

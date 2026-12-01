@@ -69,8 +69,12 @@ function renderEmployees() {
     cell(tr, "", who);
     cell(tr, "القسم", e.department || "—", e.department ? "" : "dim");
     const role = el("span", "role-badge role-" + e.role, ROLE_LABEL[e.role]);
-    if (e.role === "manager" || e.role === "supervisor") role.textContent += e.scope === "all" ? " · كل الشركة" : " · قسمه";
+    if (e.role === "manager" || e.role === "supervisor") {
+      role.textContent += e.scope === "all" ? " · كل الشركة" : e.role === "manager" ? " · فريقه" : " · الصالة";
+    }
     cell(tr, "الدور", role);
+    const boss = employees.find((x) => x.id === e.manager_id);
+    cell(tr, "المدير المباشر", boss ? boss.name : "—", boss ? "" : "dim");
     cell(tr, "البصمة", e.allow_mobile ? "جوال + مصنع" : "جهاز المصنع فقط");
     cell(tr, "الوردية", shiftName(e.shift_id) + (e.shift_id ? "" : " (افتراضية)"), "src");
     const b = e.annual_balance;
@@ -105,6 +109,12 @@ function openEmployee(emp) {
   const v = emp || { code: "", name: "", job_title: "", department: "", role: "employee", allow_mobile: true, scope: "department", shift_id: null, active: true };
   f.code.value = v.code; f.name.value = v.name; f.job_title.value = v.job_title || ""; f.department.value = v.department || "";
   f.shift_id.value = v.shift_id ?? "";
+  // المدير المباشر: أي موظف فعّال غير الموظف نفسه
+  f.manager_id.replaceChildren(el("option", null, "— بدون —"));
+  f.manager_id.firstChild.value = "";
+  const pool = employees.filter((x) => x.active && (!emp || x.id !== emp.id)).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  for (const x of pool) { const o = el("option", null, `${x.name} (${x.code})`); o.value = x.id; f.manager_id.append(o); }
+  f.manager_id.value = v.manager_id ?? "";
   f.hire_date.value = v.hire_date || "";
   f.annual_leave_days.value = v.annual_leave_days ?? "";
   f.email.value = v.email || "";
@@ -160,7 +170,7 @@ $("eb-add").addEventListener("click", async () => {
 const ROLE_HINT = {
   employee: "",
   supervisor: "قائد الفريق يدخل لوحة قائد الفريق: يتابع الحضور والانصراف، ويسجّل الاستراحات بالنيابة، ويفتح المساءلات. لا يطّلع على الطلبات ولا التقارير.",
-  manager: "مدير القسم يدخل لوحة التحكم: متابعة حضور قسمه، واعتماد طلبات قسمه، والتقرير الشهري.",
+  manager: "المدير يدخل لوحة التحكم: متابعة حضور من يتبعونه في التسلسل (المدير المباشر)، واعتماد طلباتهم، والتقرير الشهري.",
   hr_specialist: "أخصائي الموارد البشرية: جميع العمليات (الموظفون، الإعدادات، التقارير، التصحيحات) — دون اعتماد الطلبات وقرارات المساءلات.",
   hr: "مدير الموارد البشرية: جميع الصلاحيات، بما فيها الموافقات: اعتماد الطلبات وقرارات المساءلات.",
 };
@@ -168,6 +178,7 @@ function toggleScope() {
   const role = $("emp-form").querySelector("[name=role]:checked").value;
   $("scope-field").hidden = !["manager", "supervisor"].includes(role);
   $("scope-legend").textContent = role === "supervisor" ? "يتابع قائد الفريق" : "يطّلع المدير على حضور";
+  $("scope-dept-label").textContent = role === "supervisor" ? "الصالة (قسمه)" : "فريقه (من يتبعونه)";
   $("role-hint").textContent = ROLE_HINT[role];
   $("role-hint").hidden = !ROLE_HINT[role];
 }
@@ -183,6 +194,7 @@ $("emp-form").addEventListener("submit", async (ev) => {
     allow_mobile: f.querySelector("[name=allow_mobile]:checked").value === "1",
     scope: f.querySelector("[name=scope]:checked").value,
     shift_id: f.shift_id.value ? Number(f.shift_id.value) : null,
+    manager_id: f.manager_id.value ? Number(f.manager_id.value) : null,
     hire_date: f.hire_date.value || null,
     annual_leave_days: f.annual_leave_days.value === "" ? null : Number(f.annual_leave_days.value),
     email: f.email.value.trim() || null,

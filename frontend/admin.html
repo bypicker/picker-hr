@@ -385,6 +385,7 @@
         <label class="field"><span>المسمى الوظيفي</span><input name="job_title"></label>
         <label class="field"><span>القسم</span><input name="department" list="dept-list"><datalist id="dept-list"></datalist></label>
         <label class="field"><span>الوردية</span><select name="shift_id"></select></label>
+        <label class="field"><span>المدير المباشر</span><select name="manager_id"></select></label>
         <label class="field"><span>تاريخ المباشرة</span><input name="hire_date" type="date"></label>
         <label class="field"><span>البريد الإلكتروني (للإشعارات)</span><input name="email" type="email" dir="ltr" placeholder="name@company.com"></label>
         <label class="field"><span>الجوال</span><input name="mobile" type="tel" dir="ltr" inputmode="tel" placeholder="05xxxxxxxx"></label>
@@ -413,7 +414,7 @@
       <fieldset class="seg-field" id="scope-field">
         <legend id="scope-legend">يطّلع المدير على حضور</legend>
         <div class="seg">
-          <label><input type="radio" name="scope" value="department"><span>قسمه فقط</span></label>
+          <label><input type="radio" name="scope" value="department"><span id="scope-dept-label">قسمه فقط</span></label>
           <label><input type="radio" name="scope" value="all"><span>كل الشركة</span></label>
         </div>
       </fieldset>

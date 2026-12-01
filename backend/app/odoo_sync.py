@@ -144,7 +144,7 @@ def _parse_utc(s: str) -> datetime:
 # الموظفين: أودو → المنصة
 # ======================================================
 
-EMP_FIELDS = ["name", "barcode", "pin", "department_id", "job_title", "work_email", "mobile_phone", "active"]
+EMP_FIELDS = ["name", "barcode", "pin", "department_id", "job_title", "work_email", "mobile_phone", "parent_id", "active"]
 
 
 def sync_employees(conn, odoo: Odoo) -> dict:
@@ -197,12 +197,33 @@ def sync_employees(conn, odoo: Odoo) -> dict:
     for row in conn.execute("SELECT id FROM employees WHERE odoo_employee_id IS NULL AND active = 1").fetchall():
         seen.add(_push_new(conn, odoo, row["id"]))
         stats["pushed"] += 1
+    _sync_managers(conn, odoo, rows)
     # موظف انحذف من أودو كلياً
     for row in conn.execute("SELECT id, odoo_employee_id FROM employees WHERE odoo_employee_id IS NOT NULL AND active = 1").fetchall():
         if row["odoo_employee_id"] not in seen:
             conn.execute("UPDATE employees SET active = 0 WHERE id = ?", (row["id"],))
             stats["deactivated"] += 1
     return stats
+
+
+def _sync_managers(conn, odoo: Odoo, rows: list[dict]) -> None:
+    """المدير المباشر: أودو (parent_id) هو المرجع لو محدد فيه. ولو فاضي في أودو ومحدد في المنصة
+    (مثلاً من ملف الاستيراد) نكتبه في أودو بدل ما نمسحه."""
+    from .report import subordinates
+    local = {r["odoo_employee_id"]: r for r in conn.execute(
+        "SELECT id, manager_id, odoo_employee_id FROM employees WHERE odoo_employee_id IS NOT NULL")}
+    by_local_id = {r["id"]: r["odoo_employee_id"] for r in local.values()}
+    for r in rows:
+        me = local.get(r["id"])
+        if me is None:
+            continue
+        if r["parent_id"]:
+            boss = local.get(r["parent_id"][0])
+            if boss and boss["id"] not in (me["manager_id"], me["id"]) \
+                    and boss["id"] not in subordinates(conn, me["id"]):
+                conn.execute("UPDATE employees SET manager_id = ? WHERE id = ?", (boss["id"], me["id"]))
+        elif me["manager_id"] and by_local_id.get(me["manager_id"]):
+            odoo.call("hr.employee", "write", [r["id"]], {"parent_id": by_local_id[me["manager_id"]]})
 
 
 # ======================================================
@@ -226,10 +247,18 @@ def push_employee(conn, employee_id: int, pin: str | None = None) -> int:
     return _push_new(conn, odoo, employee_id, pin)
 
 
+def _odoo_manager(conn, e):
+    if not e["manager_id"]:
+        return False
+    m = conn.execute("SELECT odoo_employee_id FROM employees WHERE id = ?", (e["manager_id"],)).fetchone()
+    return (m["odoo_employee_id"] if m else None) or False
+
+
 def _push_new(conn, odoo: Odoo, employee_id: int, pin: str | None = None) -> int:
     e = conn.execute("SELECT * FROM employees WHERE id = ?", (employee_id,)).fetchone()
     vals = {"name": e["name"], "job_title": e["job_title"] or False, "work_email": e["email"] or False,
             "mobile_phone": e["mobile"] or False,
+            "parent_id": _odoo_manager(conn, e),
             "department_id": _department_id(odoo, e["department"]), "active": bool(e["active"])}
     if not e["code"].startswith("odoo-"):
         vals["barcode"] = e["code"]

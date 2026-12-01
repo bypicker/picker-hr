@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from . import db, odoo_sync
 from .attendance import ACTIONS, InvalidTransition, summarize
 from .deps import current_session, require_hr, require_staff
-from .report import visible_department
+from .report import scope_label, visible_ids
 
 router = APIRouter()
 
@@ -46,8 +46,8 @@ def list_reasons(_=Depends(current_session)):
 
 def _in_scope(conn, viewer, employee_id: int):
     emp = conn.execute("SELECT * FROM employees WHERE id = ? AND active = 1", (employee_id,)).fetchone()
-    dept = visible_department(viewer)
-    if emp is None or (dept is not None and (emp["department"] or "") != dept):
+    ids = visible_ids(conn, viewer)
+    if emp is None or (ids is not None and emp["id"] not in ids):
         raise HTTPException(404, "الموظف غير موجود ضمن نطاقك")
     return emp
 
@@ -56,12 +56,12 @@ def _in_scope(conn, viewer, employee_id: int):
 def hall_now(me=Depends(require_staff)):
     """مين داخل الدوام الحين، ومين برّا ومن متى وليش."""
     now = db.utcnow()
-    dept = visible_department(me)
     with db.connect() as conn:
         rules = db.get_rules(conn)
         alerts = {r["id"]: r["alert_minutes"] for r in conn.execute("SELECT id, alert_minutes FROM exit_reasons")}
-        sql = "SELECT * FROM employees WHERE active = 1" + (" AND COALESCE(department,'') = ?" if dept is not None else "")
-        emps = conn.execute(sql + " ORDER BY name", (dept,) if dept is not None else ()).fetchall()
+        ids = visible_ids(conn, me)
+        emps = [e for e in conn.execute("SELECT * FROM employees WHERE active = 1 ORDER BY name")
+                if ids is None or e["id"] in ids]
         outside, inside = [], []
         for e in emps:
             state, last = db.current_state(conn, e["id"])
@@ -82,7 +82,8 @@ def hall_now(me=Depends(require_staff)):
             else:
                 inside.append({**base, "since": s["current_since"], "worked_seconds": s["worked_seconds"]})
         outside.sort(key=lambda x: (not x["overdue"], -x["minutes"]))
-    return {"server_time": now, "scope": "all" if dept is None else (dept or "بدون قسم"),
+    label = scope_label(me)
+    return {"server_time": now, "scope": "all" if label is None else label,
             "outside": outside, "inside": inside,
             "totals": {"outside": len(outside), "inside": len(inside),
                        "overdue": sum(1 for x in outside if x["overdue"])}}

@@ -97,7 +97,7 @@ function render() {
   $("t-in").textContent = t.inside;
   $("t-absent").textContent = t.not_in;
   document.querySelector(".t-over").classList.toggle("is-hot", t.overdue > 0);
-  const scope = board.scope === "all" ? "كل الشركة" : `قسم ${board.scope}`;
+  const scope = scopeText(board.scope);
   const day = board.holiday ? `عطلة: ${board.holiday}` : board.is_workday ? "" : "ليس يوم دوام";
   $("sup-day").textContent = [fmtDate(new Date(serverNow())), scope, day].filter(Boolean).join(" · ");
   document.title = t.overdue ? `(${t.overdue}) تجاوزوا الوقت المسموح خارج الصالة · لوحة قائد الفريق` : "بيكر · لوحة قائد الفريق";

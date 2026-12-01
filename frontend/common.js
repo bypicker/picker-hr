@@ -348,3 +348,9 @@ function requirePinChange(api, onDone) {
   d.showModal();
   f.cur.focus();
 }
+
+/** اسم النطاق: "all" = كل الشركة، "فريقي" كما هو، والباقي اسم قسم. */
+function scopeText(scope) {
+  if (!scope || scope === "all") return "كل الشركة";
+  return scope === "فريقي" ? "فريقي" : `قسم ${scope}`;
+}

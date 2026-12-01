@@ -253,7 +253,7 @@ def reset_device(device_id: int):
 # ---------- الموظفين ----------
 
 EMP_FIELDS = ("id, code, name, job_title, department, role, allow_mobile, scope, shift_id,"
-              " hire_date, annual_leave_days, email, mobile, odoo_employee_id, active")
+              " hire_date, annual_leave_days, email, mobile, manager_id, odoo_employee_id, active")
 
 
 class EmployeeIn(BaseModel):
@@ -269,6 +269,7 @@ class EmployeeIn(BaseModel):
     annual_leave_days: float | None = Field(default=None, ge=0, le=90)   # فارغ = الافتراضي
     email: str | None = Field(default=None, max_length=120, pattern=r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$")
     mobile: str | None = Field(default=None, max_length=20, pattern=r"^$|^\+?[\d\s-]{7,20}$")
+    manager_id: int | None = None        # المدير المباشر
     odoo_employee_id: int | None = None
     active: bool = True
     pin: str | None = Field(default=None, pattern=r"^\d{4,12}$")  # إجباري عند الإضافة فقط
@@ -326,6 +327,20 @@ def add_adjustment(employee_id: int, body: AdjustmentIn, me=Depends(require_hr))
     return employee_balance(employee_id, body.year)
 
 
+def _check_manager(conn, employee_id: int | None, manager_id: int | None) -> None:
+    """المدير المباشر موجود، ومو الموظف نفسه، وما يصير تسلسل دائري (أ مدير ب، وب مدير أ)."""
+    if manager_id is None:
+        return
+    if manager_id == employee_id:
+        raise HTTPException(422, "لا يمكن أن يكون الموظف مديراً لنفسه")
+    if conn.execute("SELECT 1 FROM employees WHERE id = ?", (manager_id,)).fetchone() is None:
+        raise HTTPException(422, "المدير المباشر غير موجود")
+    if employee_id is not None:
+        from .report import subordinates
+        if manager_id in subordinates(conn, employee_id):
+            raise HTTPException(422, "لا يمكن اختيار مدير يتبع هذا الموظف (تسلسل دائري)")
+
+
 def _guard_roles(me, body: "EmployeeIn", current=None) -> None:
     """الأخصائي ما يقدر يعطي صلاحية مدير الموارد البشرية لأحد (ولا لنفسه)، ولا يعدّل حساب المدير."""
     if me["role"] == "hr":
@@ -350,10 +365,12 @@ def create_employee(body: EmployeeIn, me=Depends(require_hr)):
                 conn, body.code, body.name.strip(), body.pin, body.job_title or None, body.odoo_employee_id,
                 department=(body.department or "").strip() or None, role=body.role,
                 allow_mobile=body.allow_mobile, scope=body.scope, shift_id=body.shift_id)
+            _check_manager(conn, eid, body.manager_id)
             conn.execute("UPDATE employees SET hire_date = ?, annual_leave_days = ?, email = ?, mobile = ?,"
-                         " must_change_pin = 1 WHERE id = ?",
+                         " manager_id = ?, must_change_pin = 1 WHERE id = ?",
                          (body.hire_date.isoformat() if body.hire_date else None, body.annual_leave_days,
-                          (body.email or "").strip() or None, (body.mobile or "").strip() or None, eid))
+                          (body.email or "").strip() or None, (body.mobile or "").strip() or None,
+                          body.manager_id, eid))
             _odoo(lambda: odoo_sync.push_employee(conn, eid, body.pin))   # أودو أولاً، وإلا نلغي
             conn.execute("COMMIT")
         except sqlite3.IntegrityError:
@@ -381,6 +398,7 @@ def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
         values["hire_date"] = body.hire_date.isoformat() if body.hire_date else None
         values["email"] = (body.email or "").strip() or None
         values["mobile"] = (body.mobile or "").strip() or None
+        _check_manager(conn, employee_id, body.manager_id)
         if values.get("odoo_employee_id") is None:
             values.pop("odoo_employee_id", None)   # لا نفك الربط بالغلط
         conn.execute("BEGIN IMMEDIATE")

@@ -14,25 +14,56 @@ def shift_start_at(work_date: date, start_time: str | None = None) -> datetime:
     return at(work_date, start_time or config.SHIFT_START)
 
 
-def visible_department(viewer) -> str | None:
-    """None = يشوف الكل. غير ذلك = قسم المدير فقط."""
+def subordinates(conn, manager_id: int) -> set[int]:
+    """كل من تحت المدير في التسلسل (المباشرين ومن تحتهم)."""
+    rows = conn.execute(
+        "WITH RECURSIVE t(id) AS (SELECT id FROM employees WHERE manager_id = ?"
+        " UNION SELECT e.id FROM employees e JOIN t ON e.manager_id = t.id) SELECT id FROM t",
+        (manager_id,)).fetchall()
+    return {r[0] for r in rows} - {manager_id}
+
+
+def visible_ids(conn, viewer) -> set[int] | None:
+    """من يقدر المشاهد يشوفهم. None = الكل.
+    - الموارد البشرية، أو نطاق "كل الشركة": الكل.
+    - قائد الفريق: الصالة كلها (قسمه) + من يتبعونه.
+    - المدير: كل من تحته في التسلسل (المدير المباشر).
+    """
     if viewer is None or viewer["role"] in db.HR_ROLES or viewer["scope"] == "all":
         return None
-    return viewer["department"] or ""
+    ids = subordinates(conn, viewer["id"]) | {viewer["id"]}
+    if viewer["role"] == "supervisor":
+        ids |= {r[0] for r in conn.execute("SELECT id FROM employees WHERE COALESCE(department, '') = ?",
+                                            (viewer["department"] or "",))}
+    return ids
+
+
+def scope_label(viewer) -> str | None:
+    if viewer is None or viewer["role"] in db.HR_ROLES or viewer["scope"] == "all":
+        return None
+    if viewer["role"] == "supervisor":
+        return viewer["department"] or "بدون قسم"
+    return "فريقي"
+
+
+def scope_clause(conn, viewer, col: str = "id") -> tuple[str, list]:
+    """شرط SQL للنطاق: ("", []) للكل، أو " AND col IN (...)"."""
+    ids = visible_ids(conn, viewer)
+    if ids is None:
+        return "", []
+    if not ids:
+        return " AND 0", []
+    return f" AND {col} IN ({','.join('?' * len(ids))})", sorted(ids)
 
 
 def visible_employees(conn, viewer, on_or_after: date | None = None):
-    """الموظفون الفعّالون في نطاق المشاهد، وبدون من لم يباشر بعد."""
-    dept = visible_department(viewer)
-    sql = "SELECT * FROM employees WHERE active = 1"
-    args: list = []
-    if dept is not None:
-        sql += " AND COALESCE(department, '') = ?"
-        args.append(dept)
+    """الموظفون الفعّالون في نطاق المشاهد، وبدون من لم يباشر بعد. يرجّع (الصفوف، اسم النطاق أو None للكل)."""
+    clause, args = scope_clause(conn, viewer, "id")
+    sql = "SELECT * FROM employees WHERE active = 1" + clause
     if on_or_after is not None:
         sql += " AND (hire_date IS NULL OR hire_date <= ?)"
         args.append(on_or_after.isoformat())
-    return conn.execute(sql + " ORDER BY code", args).fetchall(), dept
+    return conn.execute(sql + " ORDER BY code", args).fetchall(), scope_label(viewer)
 
 
 def _events_by_emp_day(conn, start: date, end: date) -> dict:

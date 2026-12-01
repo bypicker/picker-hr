@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
+from tests.conftest import link_managers
 from app import config, db, report
 from app.workday import at
 
@@ -20,6 +21,7 @@ def setup(tmp_path, monkeypatch):
             "emp": db.create_employee(c, "3", "عامل", "1234", department="الإنتاج"),
             "other": db.create_employee(c, "4", "محاسب", "1234", department="المالية"),
         }
+        link_managers(c)
     from app.main import app
     with TestClient(app) as client:
         yield client, ids

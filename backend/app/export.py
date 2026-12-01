@@ -125,7 +125,8 @@ def monthly_xlsx(rep: dict) -> bytes:
     info = [
         ("التقرير", f"تقرير الحضور الشهري — {MONTHS_AR[rep['month'] - 1]} {rep['year']}"),
         ("الفترة", f"{rep['start'].isoformat()} إلى {rep['through'].isoformat() if rep['through'] else '—'}"),
-        ("النطاق", "كل الشركة" if rep["scope"] == "all" else f"قسم {rep['scope']}"),
+        ("النطاق", "كل الشركة" if rep["scope"] == "all" else
+         rep["scope"] if rep["scope"] == "فريقي" else f"قسم {rep['scope']}"),
         ("ساعات العمل المطلوبة يومياً", f"{req_h:g} ساعات (لا تُحتسب الاستراحة منها)"),
         ("العطل الرسمية", "، ".join(f"{h['name']} ({h['date'].isoformat()})" for h in rep["holidays"]) or "—"),
         ("ملاحظة", "لا يُحتسب اليوم الحالي غياباً أو نقصاً حتى ينتهي."),

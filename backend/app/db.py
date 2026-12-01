@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS employees (
     odoo_employee_id INTEGER,                   -- hr.employee.id في أودو
     mobile           TEXT,                      -- جوال الموظف (الرمز الأول = آخر 4 أرقام منه)
     must_change_pin  INTEGER NOT NULL DEFAULT 0,  -- 1 = لازم يغيّر رمزه أول ما يدخل
+    manager_id       INTEGER REFERENCES employees(id),  -- المدير المباشر
     active           INTEGER NOT NULL DEFAULT 1
 );
 
@@ -234,6 +235,7 @@ MIGRATIONS = [
     ("inquiries", "violation_rule_id", "INTEGER"),
     ("employees", "mobile", "TEXT"),
     ("employees", "must_change_pin", "INTEGER NOT NULL DEFAULT 0"),
+    ("employees", "manager_id", "INTEGER"),
     ("inquiries", "occurrence", "INTEGER"),
     ("attendance_events", "device_id", "INTEGER"),
     ("attendance_events", "location_id", "INTEGER"),

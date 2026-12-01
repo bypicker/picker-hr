@@ -93,28 +93,44 @@ def _send_email(nid: int, to: str, name: str, title: str, body: str | None, link
 # من يستلم
 # ======================================================
 
+APPROVER_ROLES = ("manager", "hr", "hr_specialist", "supervisor")
+
+
+def direct_manager(conn, employee_id: int):
+    """المدير المباشر (لو موجود وفعّال)."""
+    return conn.execute(
+        "SELECT m.* FROM employees e JOIN employees m ON m.id = e.manager_id"
+        " WHERE e.id = ? AND m.active = 1 AND m.id != e.id", (employee_id,)).fetchone()
+
+
+def hr_managers(conn, exclude: int | None = None) -> list[int]:
+    return [r["id"] for r in conn.execute(
+        "SELECT id FROM employees WHERE active = 1 AND role = 'hr' AND id != ?", (exclude or -1,))]
+
+
 def approvers_for(conn, employee_id: int) -> list[int]:
-    """مدير الموظف (نفس القسم أو نطاقه كل الشركة) + الموارد البشرية — بدون الموظف نفسه."""
-    emp = conn.execute("SELECT department FROM employees WHERE id = ?", (employee_id,)).fetchone()
-    dept = (emp["department"] or "") if emp else ""
-    rows = conn.execute(
-        "SELECT id FROM employees WHERE active = 1 AND id != ? AND"
-        " (role = 'hr' OR (role = 'manager' AND (scope = 'all' OR COALESCE(department, '') = ?)))",
-        (employee_id, dept)).fetchall()
-    return [r["id"] for r in rows]
+    """من يوصله طلب الموظف: مديره المباشر + مدير الموارد البشرية — بدون الموظف نفسه."""
+    out = []
+    m = direct_manager(conn, employee_id)
+    if m is not None:
+        out.append(m["id"])
+    out += [h for h in hr_managers(conn, exclude=employee_id) if h not in out]
+    return out
 
 
 def managers_of(conn, employee) -> list[int]:
-    """للتنبيهات اليومية: مشرفين القسم + مدراؤه (وإذا ما فيه مدير تروح للموارد البشرية)."""
-    dept = employee["department"] or ""
-    in_scope = lambda role: [r["id"] for r in conn.execute(  # noqa: E731
-        "SELECT id FROM employees WHERE active = 1 AND id != ? AND role = ?"
-        " AND (scope = 'all' OR COALESCE(department, '') = ?)", (employee["id"], role, dept))]
-    supervisors, managers = in_scope("supervisor"), in_scope("manager")
-    if not managers:
-        managers = [r["id"] for r in conn.execute(
-            "SELECT id FROM employees WHERE active = 1 AND role = 'hr' AND id != ?", (employee["id"],))]
-    return supervisors + [m for m in managers if m not in supervisors]
+    """للتنبيهات اليومية (ما بصم، طوّل خارج الصالة): المدير المباشر + قادة فريق الصالة،
+    وإذا ما فيه أحد تروح لمدير الموارد البشرية."""
+    out = []
+    m = direct_manager(conn, employee["id"])
+    if m is not None:
+        out.append(m["id"])
+    for r in conn.execute("SELECT id FROM employees WHERE active = 1 AND role = 'supervisor' AND id != ?"
+                          " AND (scope = 'all' OR COALESCE(department, '') = ?)",
+                          (employee["id"], employee["department"] or "")):
+        if r["id"] not in out:
+            out.append(r["id"])
+    return out or hr_managers(conn, exclude=employee["id"])
 
 
 # ======================================================

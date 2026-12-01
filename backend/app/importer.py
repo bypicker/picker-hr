@@ -38,6 +38,7 @@ ALIASES = {
     "mobile": ["الرقم الشخصي", "Mobile No.", "رقم الجوال", "رقم الواتساب", "رقم العمل"],
     "leave_balance": ["رصيد الإجازة السنوية"],
     "status": ["Employee Status", "حالة الموظف"],
+    "manager": ["المدير المباشر", "Reports To"],
 }
 
 
@@ -123,10 +124,45 @@ def parse_workbook(data: bytes) -> list[dict]:
                 "email": (_clean(get("email")) or None) if "@" in _clean(get("email")) else None,
                 "hire_date": hire, "mobile": mobile or None, "leave_balance": _num(get("leave_balance")),
                 "active": not inactive, "warnings": [w for w in [hire_warn] if w],
+                "manager_name": re.sub(r"\s*\(.*?\)\s*$", "", _clean(get("manager"))) or None,   # بيزات: "الاسم (الإيميل)"
             })
     if not out:
         raise HTTPException(422, "لم يُعثر على عمود \"الرقم الوظيفي\" في أي ورقة")
     return out
+
+
+def name_key(name: str | None) -> str:
+    """مقارنة الأسماء بمرونة: بدون تشكيل، والهمزات والتاء المربوطة والألف المقصورة موحّدة، والمسافات."""
+    s = re.sub(r"[\u064B-\u0652\u0640]", "", name or "")
+    s = s.translate(str.maketrans("أإآٱةى", "ااااهي")).replace("ال ", "ال")
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _resolve_managers(conn, rows: list[dict]) -> None:
+    """المدير المباشر بالاسم ← رقمه: من الملف نفسه أو من الموظفين الموجودين."""
+    known: dict[str, set[str]] = {}
+    for r in conn.execute("SELECT code, name FROM employees"):
+        known.setdefault(name_key(r["name"]), set()).add(r["code"])
+    for r in rows:
+        if r.get("code") and r.get("name"):
+            known.setdefault(name_key(r["name"]), set()).add(r["code"])
+    all_codes = {c for v in known.values() for c in v}
+    for r in rows:
+        r["manager_code"] = None
+        if not r.get("manager_name") or r["action"] in ("error", "skip"):
+            continue
+        as_code = _code(r["manager_name"])   # سجل الموظفين: الرقم الوظيفي للمدير، وبيزات: الاسم
+        codes = {as_code} if as_code and as_code in all_codes else known.get(name_key(r["manager_name"]), set())
+        if len(codes) == 1:
+            code = next(iter(codes))
+            if code == r["code"]:
+                r["warnings"].append("المدير المباشر هو الموظف نفسه — تجاهلناه")
+            else:
+                r["manager_code"] = code
+        elif len(codes) > 1:
+            r["warnings"].append(f"المدير المباشر \"{r['manager_name']}\" يطابق أكثر من موظف — حدّده يدوياً")
+        else:
+            r["warnings"].append(f"المدير المباشر \"{r['manager_name']}\" غير موجود في الملف أو المنصة")
 
 
 def _plan(conn, rows: list[dict], include_inactive: bool, me=None) -> list[dict]:
@@ -176,6 +212,7 @@ async def import_employees(request: Request, dry_run: bool = Query(default=True)
     rows = parse_workbook(data)
     with db.connect() as conn:
         rows = _plan(conn, rows, include_inactive, me)
+        _resolve_managers(conn, rows)
         if dry_run:
             return {"dry_run": True, "rows": [_row_out(r) for r in rows], "totals": _totals(rows)}
         cal = LeaveCalendar(conn)
@@ -228,6 +265,17 @@ async def import_employees(request: Request, dry_run: bool = Query(default=True)
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
+        # بعد ما ينحفظ الكل: ربط كل موظف بمديره المباشر (المدير ممكن يكون في صف بعده)
+        from .report import subordinates
+        ids = {r["code"]: r["id"] for r in conn.execute("SELECT id, code FROM employees")}
+        for r in rows:
+            if not r.get("done") or not r.get("manager_code") or r["manager_code"] not in ids:
+                continue
+            eid, mid = ids[r["code"]], ids[r["manager_code"]]
+            if eid in subordinates(conn, mid) or mid in subordinates(conn, eid):
+                r["warnings"].append("تجاهلنا المدير المباشر لأنه يسبّب تسلسلاً دائرياً")
+                continue
+            conn.execute("UPDATE employees SET manager_id = ? WHERE id = ?", (mid, eid))
     return {"dry_run": False, "rows": [_row_out(r) for r in rows], "totals": _totals(rows),
             "random_pins": random_pins}
 

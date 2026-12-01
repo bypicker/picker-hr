@@ -3,6 +3,7 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import link_managers
 from app import config, db, report
 
 
@@ -16,6 +17,7 @@ def tc(tmp_path, monkeypatch):
         db.create_employee(c, "3", "عامل", "1234", department="الإنتاج")
         db.create_employee(c, "4", "محاسب", "1234", department="المالية")
         db.set_setting(c, "work_days", "0,1,2,3,4,5,6")  # الاختبارات ما تعتمد على يوم التشغيل
+        link_managers(c)
     from app.main import app
     with TestClient(app) as client:
         yield client

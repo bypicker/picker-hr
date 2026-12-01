@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from fastapi.responses import Response
 
-from . import admin_api, config, db, export, geo, hall, importer, inquiries, leaves, notify, odoo_sync, report, supervisor, throttle, workday
+from . import absence, admin_api, config, db, export, geo, hall, importer, inquiries, leaves, notify, odoo_sync, report, supervisor, throttle, workday
 from .deps import bearer as _bearer, current_device, current_session, require_admin
 from .attendance import ACTIONS, InvalidTransition, summarize
 
@@ -51,6 +51,7 @@ app.include_router(notify.router)
 app.include_router(hall.router)
 app.include_router(supervisor.router)
 app.include_router(inquiries.router)
+app.include_router(absence.router)
 app.include_router(importer.router)
 
 

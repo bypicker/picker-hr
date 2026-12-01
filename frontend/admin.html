@@ -209,7 +209,7 @@
         <table class="a-table m-table">
           <thead>
             <tr>
-              <th>الموظف</th><th>الحضور</th><th>الغياب</th><th>الإجازات</th><th>التأخير</th>
+              <th>الموظف</th><th>الحضور</th><th>الغياب</th><th>خصم الغياب</th><th>الإجازات</th><th>التأخير</th>
               <th>ساعات العمل</th><th>النقص</th><th>الإضافي</th><th>تجاوز الاستراحة</th><th></th>
             </tr>
           </thead>
@@ -329,6 +329,19 @@
         <p class="muted small">لكل نوع: الخصم من الراتب، والرصيد السنوي، والإشعار المسبق، والاعتماد، والمرفق، وهل هو امتياز لموظفين محددين.
           الاعتماد على مرحلتين: المدير المباشر ثم مدير الموارد البشرية.</p>
         <ul class="s-list" id="lt-list"></ul>
+      </section>
+
+      <!-- الغياب -->
+      <section class="card s-card">
+        <div class="s-head"><h2>الغياب</h2></div>
+        <p class="muted small">الغياب بإشعار يُخصم يوماً. وبدون إشعار: أجر اليوم + جزاء يختاره المدير (اللائحة، أو مبلغ ثابت، أو بدون جزاء).</p>
+        <form id="absence-form" class="s-form">
+          <label class="field"><span>مهلة إشعار الموظف بعد بداية الدوام (دقيقة)</span><input name="cutoff_minutes" type="number" min="0" max="480" required></label>
+          <label class="field"><span>إجمالي الخصم في خيار «المبلغ الثابت» (يوم)</span><input name="fixed_total" type="number" min="1" max="10" step="0.25" required></label>
+          <label class="field"><span>الجزاء الافتراضي عند عدم اختيار المدير</span>
+            <select name="default_mode"><option value="regulation">حسب اللائحة</option><option value="fixed">مبلغ ثابت</option><option value="none">بدون جزاء (أجر اليوم فقط)</option></select></label>
+          <button class="btn btn-secondary" type="submit">حفظ</button>
+        </form>
       </section>
 
       <!-- الإشعارات -->

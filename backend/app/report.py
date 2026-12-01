@@ -4,7 +4,7 @@ from __future__ import annotations
 import calendar
 from datetime import date, datetime, timedelta
 
-from . import config, db
+from . import absence, config, db
 from .attendance import Event
 from .workday import (ABSENT, HOLIDAY, LEFT_SHORT, OFF_DAY, ON_BREAK, ON_LEAVE, WORKING,  # noqa: F401
                       at, evaluate_day, is_workday, load_context)
@@ -146,6 +146,10 @@ def monthly_report(conn, year: int, month: int, now: datetime, viewer=None, with
     ctx = load_context(conn, start, end)
     employees, dept = visible_employees(conn, viewer, on_or_after=last if last >= start else start)
     by_day = _events_by_emp_day(conn, start, end) if last >= start else {}
+    acfg = absence.settings(conn)
+    a_notices = absence.notices(conn, start, end)
+    a_rulings = absence.rulings(conn, start, end)
+    absent_dates: dict[int, list[date]] = {}
 
     rows = []
     for emp in employees:
@@ -171,6 +175,7 @@ def monthly_report(conn, year: int, month: int, now: datetime, viewer=None, with
                 t["leave_days"] += 1
             elif st == ABSENT and d < today:
                 t["absent_days"] += 1
+                absent_dates.setdefault(emp["id"], []).append(d)
             if b["events"]:
                 t["present_days"] += 1
             t["late_count"] += 1 if day["late_seconds"] else 0
@@ -195,6 +200,25 @@ def monthly_report(conn, year: int, month: int, now: datetime, viewer=None, with
             **t, **({"days": days} if with_days else {}),
         })
 
+    # خصم الغياب: بإشعار = يوم، وبدون إشعار = أجر اليوم + الجزاء بحسب قرار المدير
+    for row in rows:
+        row.update(notice_days=0, no_notice_days=0, absence_deduction_days=0.0, absences=[])
+        dates = absent_dates.get(row["id"], [])
+        if not dates:
+            continue
+        prior = _prior_no_notice(conn, row["id"], start, ctx, now, acfg) if any(
+            (row["id"], x.isoformat()) not in a_notices for x in dates) else 0
+        n = prior
+        for x in dates:
+            iso = x.isoformat()
+            has = (row["id"], iso) in a_notices
+            if not has:
+                n += 1
+            ch = absence.day_charge(conn, acfg, has, a_rulings.get((row["id"], iso)), n)
+            row["notice_days" if has else "no_notice_days"] += 1
+            row["absence_deduction_days"] = round(row["absence_deduction_days"] + ch["deduction_days"], 2)
+            row["absences"].append({"date": iso, **ch})
+
     sum_ = lambda k: sum(r[k] for r in rows)  # noqa: E731
     return {
         "year": year, "month": month, "start": start, "end": end,
@@ -210,3 +234,23 @@ def monthly_report(conn, year: int, month: int, now: datetime, viewer=None, with
                                         "exit_count", "outside_seconds")},
         "employees": rows,
     }
+
+
+def _prior_no_notice(conn, emp_id: int, month_start: date, ctx, now, acfg) -> int:
+    """عدد أيام الغياب بدون إشعار قبل هذا الشهر ضمن فترة التكرار (تحدد درجة الجزاء)."""
+    from .workday import evaluate_day
+    begin = month_start - timedelta(days=absence.REPEAT_DAYS)
+    end = month_start - timedelta(days=1)
+    emp = conn.execute("SELECT * FROM employees WHERE id = ?", (emp_id,)).fetchone()
+    pctx = load_context(conn, begin, end)
+    pn = absence.notices(conn, begin, end)
+    ev = _events_by_emp_day(conn, begin, end)
+    hire = date.fromisoformat(emp["hire_date"]) if emp["hire_date"] else None
+    n, d = 0, begin
+    while d <= end:
+        if not (hire and d < hire):
+            b = ev.get((emp_id, d), {"events": []})
+            if evaluate_day(emp, d, b["events"], pctx, now)["status"] == ABSENT and (emp_id, d.isoformat()) not in pn:
+                n += 1
+        d += timedelta(days=1)
+    return n

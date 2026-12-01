@@ -565,3 +565,15 @@ if (token) {
   });
 } else { showLogin(); }
 tick();
+
+
+// ---------- الإبلاغ عن غياب ----------
+$("req-absent").addEventListener("click", async () => {
+  const day = prompt("تاريخ الغياب (اليوم أو يوم قادم) بصيغة 2026-12-01", isoDate(serverNow()));
+  if (!day) return;
+  const note = prompt("سبب الغياب (اختياري)", "") || null;
+  try {
+    await api("/api/my/absence-notices", { method: "POST", body: JSON.stringify({ date: day.trim(), note }) });
+    toast("تم تسجيل إشعار الغياب وإبلاغ مديرك");
+  } catch (err) { toast(err.message, true); }
+});

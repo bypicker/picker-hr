@@ -105,6 +105,28 @@ CREATE TABLE IF NOT EXISTS employee_leave_types (
     PRIMARY KEY (employee_id, type_code)
 );
 
+-- إشعار الغياب: بلّغ الموظف (أو سجّله المدير/الموارد) قبل أو بعد بداية الدوام بساعة كحد أقصى
+CREATE TABLE IF NOT EXISTS absence_notices (
+    id          INTEGER PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    date        TEXT NOT NULL,
+    note        TEXT,
+    source      TEXT NOT NULL DEFAULT 'employee',     -- employee | staff
+    recorded_by INTEGER NOT NULL REFERENCES employees(id),
+    created_at  TEXT NOT NULL,
+    UNIQUE (employee_id, date)
+);
+
+-- قرار المدير في الغياب بدون إشعار: حسب اللائحة | مبلغ ثابت | بدون جزاء (أجر اليوم فقط)
+CREATE TABLE IF NOT EXISTS absence_rulings (
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    date        TEXT NOT NULL,
+    mode        TEXT NOT NULL CHECK (mode IN ('regulation','fixed','none')),
+    decided_by  INTEGER NOT NULL REFERENCES employees(id),
+    decided_at  TEXT NOT NULL,
+    PRIMARY KEY (employee_id, date)
+);
+
 -- مرفقات الطلبات (تقرير طبي…) — الملف نفسه على القرص
 CREATE TABLE IF NOT EXISTS attachments (
     id           INTEGER PRIMARY KEY,

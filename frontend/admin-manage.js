@@ -18,9 +18,10 @@ function formError(id, msg) {
 }
 
 async function fetchSettings() {
-  const [s, lt] = await Promise.all([api("/api/admin/settings"), api("/api/admin/leave-types")]);
+  const [s, lt, ab] = await Promise.all([api("/api/admin/settings"), api("/api/admin/leave-types"), api("/api/absence/settings")]);
   settings = s;
   settings.leave_types = lt;
+  settings.absence = ab;
   return settings;
 }
 
@@ -262,6 +263,8 @@ function renderSettings() {
   loadOdoo();
   renderShifts();
   renderLeaveTypes();
+  const af = $("absence-form");
+  for (const k of ["cutoff_minutes", "fixed_total", "default_mode"]) af[k].value = settings.absence[k];
   renderHolidays();
   renderNotify();
   renderReasons();
@@ -797,3 +800,13 @@ function openLeaveType(t) {
   d.showModal();
 }
 $("lt-add").addEventListener("click", () => openLeaveType(null));
+
+$("absence-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    await api("/api/admin/absence-settings", { method: "PUT", body: JSON.stringify({
+      cutoff_minutes: Number(f.cutoff_minutes.value), fixed_total: Number(f.fixed_total.value), default_mode: f.default_mode.value }) });
+    toast("تم حفظ إعدادات الغياب");
+  } catch (e) { toast(e.message, true); }
+});

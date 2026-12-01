@@ -244,6 +244,7 @@ function renderMonthlyRows() {
     cell(tr, "", who);
     cell(tr, "الحضور", `${e.present_days} / ${e.workdays}`, "num");
     cell(tr, "الغياب", e.absent_days ? el("span", "alert-text", `${e.absent_days} يوم`) : "—", e.absent_days ? "" : "dim");
+    cell(tr, "خصم الغياب", e.absence_deduction_days ? el("span", "alert-text", `${e.absence_deduction_days} يوم`) : "—", e.absence_deduction_days ? "" : "dim");
     cell(tr, "الإجازات", e.leave_days ? `${e.leave_days} يوم` : "—", e.leave_days ? "" : "dim");
     cell(tr, "التأخير", e.late_count ? el("span", "alert-text", `${e.late_count} × (${durationText(e.late_seconds)})`) : "—", e.late_count ? "" : "dim");
     cell(tr, "ساعات العمل", `${hoursText(e.worked_seconds)} / ${hoursText(e.required_seconds)} س`, "num");
@@ -285,11 +286,44 @@ async function openMonthDays(e) {
       if (d.holiday) notes.push(d.holiday);
       for (const p of d.permissions) notes.push(`استئذان ${p.from}–${p.to}`);
       if (d.overtime_seconds) notes.push(`إضافي ${durationText(d.overtime_seconds)}`);
-      cell(tr, "ملاحظات", notes.join(" · ") || "", "src");
+      const ab = (r.employee.absences || []).find((a) => a.date === d.date);
+      const nc = el("div");
+      nc.append(notes.join(" · "));
+      if (ab) nc.append(absenceControls(e, ab));
+      cell(tr, "ملاحظات", nc, "src");
       tbody.append(tr);
     }
     $("md-dlg").showModal();
   } catch (err) { toast(err.message, true); }
+}
+
+// غياب يوم: بإشعار (خصم يوم) أو بدون إشعار (أجر اليوم + جزاء يختاره المدير)
+function absenceControls(e, ab) {
+  const box = el("div", "absence-box");
+  box.append(el("div", ab.notice ? "req-meta" : "req-meta alert-text", ab.label));
+  const refresh = async () => { await views.monthly(); openMonthDays(e); };
+  const b = el("button", "btn btn-ghost btn-sm", ab.notice ? "إلغاء الإشعار" : "تسجيل إشعار غياب");
+  b.type = "button";
+  b.addEventListener("click", async () => {
+    try {
+      if (ab.notice) await api(`/api/admin/absence-notices?employee_id=${e.id}&date=${ab.date}`, { method: "DELETE" });
+      else await api("/api/admin/absence-notices", { method: "POST", body: JSON.stringify({ employee_id: e.id, date: ab.date }) });
+      await refresh();
+    } catch (err) { toast(err.message, true); }
+  });
+  box.append(b);
+  if (!ab.notice) {
+    const sel = el("select", "input-sm");
+    for (const [k, v] of Object.entries({ regulation: "الجزاء حسب اللائحة", fixed: "مبلغ ثابت", none: "بدون جزاء (أجر اليوم فقط)" })) {
+      const o = el("option", null, v); o.value = k; o.selected = ab.mode === k; sel.append(o);
+    }
+    sel.addEventListener("change", async () => {
+      try { await api("/api/admin/absence-rulings", { method: "PUT", body: JSON.stringify({ employee_id: e.id, date: ab.date, mode: sel.value }) }); await refresh(); }
+      catch (err) { toast(err.message, true); }
+    });
+    box.append(sel);
+  }
+  return box;
 }
 
 function shiftMonth(delta) {

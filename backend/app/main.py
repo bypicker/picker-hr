@@ -136,6 +136,7 @@ def change_pin(body: PinChangeIn, request: Request, authorization: str = Header(
     with db.connect() as conn:
         _verify(conn, LoginIn(code=emp["code"], pin=body.current_pin),
                 ("ip", request.client.host if request.client else "?"), 20)
+        body.new_pin = db.ascii_digits(body.new_pin)
         problem = db.pin_problem(emp, body.new_pin)
         if problem:
             raise HTTPException(422, problem)
@@ -278,6 +279,8 @@ def health():
                "has_employees": conn.execute("SELECT 1 FROM employees").fetchone() is not None}
     if config.EPHEMERAL_DISK:
         out["warning"] = "قاعدة البيانات على قرص مؤقت — اربط Volume وإلا البيانات تضيع مع كل تحديث"
+    elif db.BOOTSTRAP_ERROR:
+        out["warning"] = db.BOOTSTRAP_ERROR
     return out
 
 

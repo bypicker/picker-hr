@@ -73,10 +73,21 @@ def test_bootstrap_admin_only_on_empty_db(tmp_path, monkeypatch):
         rows = c.execute("SELECT code, name, role, scope FROM employees").fetchall()
         assert [tuple(r) for r in rows] == [("9001", "سارة", "hr", "all")]
         assert db.verify_employee(c, "9001", "4826") is not None
-    monkeypatch.setattr(config, "BOOTSTRAP_PIN", "12")
+    # رمز غلط: السيرفر ما يطيح، ويطلع تنبيه
+    monkeypatch.setattr(config, "BOOTSTRAP_PIN", "12ab")
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "c.sqlite3")
-    with pytest.raises(RuntimeError):
-        db.init_db()
+    db.init_db()
+    assert db.BOOTSTRAP_ERROR and "PICKER_ADMIN_PIN" in db.BOOTSTRAP_ERROR
+    with db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM employees").fetchone()[0] == 0
+    # أرقام عربية تنقبل، والدخول بأي نوع أرقام
+    monkeypatch.setattr(config, "BOOTSTRAP_CODE", "٠٠٠١")
+    monkeypatch.setattr(config, "BOOTSTRAP_PIN", "٤٨٢٦١٥")
+    db.init_db()
+    assert db.BOOTSTRAP_ERROR is None
+    with db.connect() as c:
+        assert db.verify_employee(c, "0001", "482615") is not None
+        assert db.verify_employee(c, "٠٠٠١", "٤٨٢٦١٥") is not None
 
 
 def test_board_after_midnight(tc, monkeypatch):

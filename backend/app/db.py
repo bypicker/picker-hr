@@ -295,15 +295,33 @@ def _migrate_roles(conn) -> None:
         conn.execute("PRAGMA foreign_keys = ON")
 
 
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+def ascii_digits(value: str | None) -> str:
+    """الأرقام العربية (٤٨٢٦) والفارسية ← 4826، وبدون مسافات."""
+    return (value or "").translate(_DIGITS).strip()
+
+
+BOOTSTRAP_ERROR: str | None = None   # يظهر في /api/health ولوحة التحكم بدل ما يطيح السيرفر
+
+
 def _bootstrap_admin(conn) -> None:
     """سيرفر جديد فاضي: ننشئ حساب الموارد البشرية الأول من متغيرات البيئة."""
-    if not (config.BOOTSTRAP_CODE and config.BOOTSTRAP_PIN):
+    global BOOTSTRAP_ERROR
+    BOOTSTRAP_ERROR = None
+    code, pin = ascii_digits(config.BOOTSTRAP_CODE), ascii_digits(config.BOOTSTRAP_PIN)
+    if not (code or pin):
         return
     if conn.execute("SELECT 1 FROM employees").fetchone():
         return
-    if len(config.BOOTSTRAP_PIN) < 4 or not config.BOOTSTRAP_PIN.isdigit():
-        raise RuntimeError("PICKER_ADMIN_PIN لازم يكون 4 أرقام أو أكثر")
-    create_employee(conn, config.BOOTSTRAP_CODE, config.BOOTSTRAP_NAME, config.BOOTSTRAP_PIN,
+    if not code or not pin:
+        BOOTSTRAP_ERROR = "ناقص PICKER_ADMIN_CODE أو PICKER_ADMIN_PIN في إعدادات السيرفر"
+        return
+    if not pin.isascii() or not pin.isdigit() or not 4 <= len(pin) <= 12:
+        BOOTSTRAP_ERROR = "PICKER_ADMIN_PIN لازم يكون أرقام فقط (من 4 إلى 12 رقم) — عدّله في إعدادات السيرفر"
+        return
+    create_employee(conn, code, (config.BOOTSTRAP_NAME or "").strip() or "الموارد البشرية", pin,
                     role="hr", scope="all", department="الموارد البشرية")
 
 
@@ -375,6 +393,7 @@ def create_employee(conn, code: str, name: str, pin: str, job_title: str | None 
                     odoo_employee_id: int | None = None, *, department: str | None = None,
                     role: str = "employee", allow_mobile: bool = True, scope: str = "department",
                     shift_id: int | None = None) -> int:
+    pin = ascii_digits(pin)
     salt = secrets.token_hex(16)
     cur = conn.execute(
         "INSERT INTO employees (code, name, job_title, department, pin_salt, pin_hash, role,"
@@ -391,7 +410,8 @@ WEAK_PINS = {"0000", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "88
 
 def pin_problem(emp, new_pin: str) -> str | None:
     """قواعد الرمز الجديد اللي يختاره الموظف."""
-    if not new_pin.isdigit() or not 4 <= len(new_pin) <= 8:
+    new_pin = ascii_digits(new_pin)
+    if not new_pin.isascii() or not new_pin.isdigit() or not 4 <= len(new_pin) <= 8:
         return "الرمز من 4 إلى 8 أرقام"
     if new_pin in WEAK_PINS or len(set(new_pin)) == 1:
         return "الرمز سهل التخمين — اختر غيره"
@@ -404,6 +424,7 @@ def pin_problem(emp, new_pin: str) -> str | None:
 
 
 def set_pin(conn, employee_id: int, pin: str, *, must_change: bool = False) -> None:
+    pin = ascii_digits(pin)
     salt = secrets.token_hex(16)
     conn.execute("UPDATE employees SET pin_salt = ?, pin_hash = ?, must_change_pin = ? WHERE id = ?",
                  (salt, _hash_pin(pin, salt), 1 if must_change else 0, employee_id))
@@ -411,11 +432,12 @@ def set_pin(conn, employee_id: int, pin: str, *, must_change: bool = False) -> N
 
 
 def pin_matches(row, pin: str) -> bool:
-    return hmac.compare_digest(row["pin_hash"], _hash_pin(pin, row["pin_salt"]))
+    return hmac.compare_digest(row["pin_hash"], _hash_pin(ascii_digits(pin), row["pin_salt"]))
 
 
 def verify_employee(conn, code: str, pin: str) -> sqlite3.Row | None:
-    row = conn.execute("SELECT * FROM employees WHERE code = ? AND active = 1", (code.strip(),)).fetchone()
+    code, pin = ascii_digits(code), ascii_digits(pin)
+    row = conn.execute("SELECT * FROM employees WHERE code = ? AND active = 1", (code,)).fetchone()
     if row is None:
         _hash_pin(pin, "timing-equalizer")  # لا نكشف وجود الرقم الوظيفي من زمن الاستجابة
         return None

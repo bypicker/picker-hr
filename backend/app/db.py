@@ -105,6 +105,28 @@ CREATE TABLE IF NOT EXISTS employee_leave_types (
     PRIMARY KEY (employee_id, type_code)
 );
 
+-- طلبات الحضور: نسيان بصمة / تصحيح وقت / عمل خارج الموقع — المدير المباشر ثم الموارد البشرية
+CREATE TABLE IF NOT EXISTS attendance_requests (
+    id                 INTEGER PRIMARY KEY,
+    employee_id        INTEGER NOT NULL REFERENCES employees(id),
+    kind               TEXT NOT NULL CHECK (kind IN ('forgot_in','forgot_out','correct','offsite')),
+    work_date          TEXT NOT NULL,
+    action             TEXT,                  -- للتصحيح: check_in | check_out
+    time_from          TEXT NOT NULL,         -- HH:MM
+    time_to            TEXT,                  -- للعمل خارج الموقع
+    reason             TEXT NOT NULL,
+    status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+    stage              TEXT,                  -- manager | hr
+    manager_decided_by INTEGER REFERENCES employees(id),
+    manager_decided_at TEXT,
+    manager_note       TEXT,
+    decided_by         INTEGER REFERENCES employees(id),
+    decided_at         TEXT,
+    decision_note      TEXT,
+    created_at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_attreq_emp ON attendance_requests(employee_id, work_date);
+
 -- إشعار الغياب: بلّغ الموظف (أو سجّله المدير/الموارد) قبل أو بعد بداية الدوام بساعة كحد أقصى
 CREATE TABLE IF NOT EXISTS absence_notices (
     id          INTEGER PRIMARY KEY,

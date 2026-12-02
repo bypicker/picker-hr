@@ -23,9 +23,12 @@ window.refreshPendingBadge = refreshPendingBadge;
 views.requests = async function loadRequests() {
   try {
     reqData = await api(`/api/admin/leaves?status=${reqFilter}`);
+    attData = await api(`/api/admin/attendance-requests?status=${reqFilter}`);
     const b = $("pending-badge");
-    b.textContent = reqData.pending_count; b.hidden = !reqData.pending_count;
+    const total = reqData.pending_count + attData.pending_count;
+    b.textContent = total; b.hidden = !total;
     renderAdminRequests();
+    renderAttRequests();
   } catch (err) { if (err.status !== 401) toast(err.message, true); }
 };
 
@@ -352,3 +355,45 @@ $("m-export").addEventListener("click", async () => {
   } catch (err) { toast(err.message, true); }
   finally { btn.disabled = false; }
 });
+
+// ---------- طلبات الحضور ----------
+let attData = { requests: [] };
+function renderAttRequests() {
+  const box = $("att-admin-list");
+  box.replaceChildren();
+  $("att-admin-h").hidden = attData.requests.length === 0;
+  for (const r of attData.requests) {
+    const card = el("article", "card req-card" + (r.status === "pending" ? " is-pending" : ""));
+    const top = el("div", "req-top");
+    const who = el("div");
+    who.append(el("div", "emp-name", r.employee_name), el("div", "emp-meta", [r.employee_code, r.department].filter(Boolean).join(" · ")));
+    top.append(who, el("span", "status " + r.status, r.status_label));
+    card.append(top);
+    const what = el("div", "req-what");
+    what.append(el("strong", null, r.kind_label), ` · ${r.work_date} ${r.time_from}${r.time_to ? "–" + r.time_to : ""}`);
+    card.append(what, el("p", "req-reason", `"${r.reason}"`),
+      el("p", "req-meta", `طلبات هذا الشهر: ${r.month_count}`));
+    if (r.manager_decided_by_name) card.append(el("p", "req-meta", `✓ وافق المدير المباشر: ${r.manager_decided_by_name}`));
+    if (r.status !== "pending" && r.decided_by_name) card.append(el("p", "req-meta", `${r.status_label} بواسطة ${r.decided_by_name}` + (r.decision_note ? ` — ${r.decision_note}` : "")));
+    if (r.status === "pending" && r.can_decide) {
+      const acts = el("div", "req-actions");
+      const mgrStage = r.stage === "manager" && me.role !== "hr";
+      const ok = el("button", "btn btn-secondary btn-sm", mgrStage ? "موافقة وتحويل للموارد البشرية" : "اعتماد نهائي");
+      const no = el("button", "btn btn-ghost btn-sm", "رفض");
+      for (const [b, dec] of [[ok, "approved"], [no, "rejected"]]) {
+        b.addEventListener("click", async () => {
+          const note = dec === "rejected" ? prompt("سبب الرفض (اختياري)", "") : null;
+          if (dec === "rejected" && note === null) return;
+          try {
+            await api(`/api/admin/attendance-requests/${r.id}/decide`, { method: "POST", body: JSON.stringify({ decision: dec, note: note || null }) });
+            toast(dec === "approved" ? (mgrStage ? "حُوِّل للموارد البشرية" : "تم الاعتماد وتسجيل البصمة") : "تم الرفض");
+            views.requests();
+          } catch (e) { toast(e.message, true); }
+        });
+        acts.append(b);
+      }
+      card.append(acts);
+    } else if (r.status === "pending") card.append(el("span", "muted small", r.status_label));
+    box.append(card);
+  }
+}

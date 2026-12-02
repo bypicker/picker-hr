@@ -136,12 +136,14 @@
           <article class="card" id="requests-card">
             <div class="card-head">
               <h2>طلباتي</h2>
-              <button class="btn btn-outline btn-sm" id="req-absent">إبلاغ عن غياب</button>
+              <button class="btn btn-outline btn-sm" id="att-new">حضور / غياب</button>
               <button class="btn btn-outline btn-sm" id="req-new">+ طلب جديد</button>
             </div>
             <div class="balance" id="req-balance"></div>
             <p class="muted small" id="req-used"></p>
             <ul class="req-list" id="req-list"></ul>
+            <h3 class="sub-h" id="att-h" hidden>طلبات الحضور <span class="muted small" id="att-month"></span></h3>
+            <ul class="req-list" id="att-list"></ul>
             <p class="muted" id="req-empty" hidden>لا توجد لديك طلبات.</p>
           </article>
         </div>
@@ -181,6 +183,35 @@
       <div class="dialog-actions">
         <button type="button" class="btn btn-ghost" data-close>إلغاء</button>
         <button type="submit" class="btn btn-secondary">إرسال الطلب</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- طلب حضور / إبلاغ غياب -->
+  <dialog id="att-dlg" class="dialog">
+    <form id="att-form" method="dialog" novalidate>
+      <h2>حضور / غياب</h2>
+      <label class="field"><span>ما الذي تريده؟</span>
+        <select name="kind">
+          <option value="forgot_in">نسيت بصمة الحضور</option>
+          <option value="forgot_out">نسيت بصمة الانصراف</option>
+          <option value="correct">تصحيح وقت بصمة</option>
+          <option value="offsite">عمل خارج الموقع</option>
+          <option value="absence">إبلاغ عن غياب</option>
+        </select></label>
+      <label class="field"><span>التاريخ</span><input type="date" name="work_date" required></label>
+      <label class="field" id="att-action-f" hidden><span>أي بصمة؟</span>
+        <select name="action"><option value="check_in">الحضور</option><option value="check_out">الانصراف</option></select></label>
+      <div class="form-grid" id="att-times">
+        <label class="field"><span id="att-t1">الوقت</span><input type="time" name="time_from"></label>
+        <label class="field" id="att-t2f" hidden><span>إلى</span><input type="time" name="time_to"></label>
+      </div>
+      <label class="field"><span id="att-reason-l">السبب</span><textarea name="reason" rows="2" maxlength="300"></textarea></label>
+      <p class="muted small" id="att-hint"></p>
+      <p class="form-error" id="att-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close>إلغاء</button>
+        <button type="submit" class="btn btn-secondary">إرسال</button>
       </div>
     </form>
   </dialog>

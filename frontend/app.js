@@ -285,6 +285,7 @@ async function loadRequests() {
     leaveTypes = r.leave_types;
     leaveTypesFull = r.types || [];
     renderRequests(r);
+    loadAttRequests();
   } catch {}
 }
 
@@ -567,13 +568,83 @@ if (token) {
 tick();
 
 
-// ---------- الإبلاغ عن غياب ----------
-$("req-absent").addEventListener("click", async () => {
-  const day = prompt("تاريخ الغياب (اليوم أو يوم قادم) بصيغة 2026-12-01", isoDate(serverNow()));
-  if (!day) return;
-  const note = prompt("سبب الغياب (اختياري)", "") || null;
-  try {
-    await api("/api/my/absence-notices", { method: "POST", body: JSON.stringify({ date: day.trim(), note }) });
-    toast("تم تسجيل إشعار الغياب وإبلاغ مديرك");
-  } catch (err) { toast(err.message, true); }
+// ---------- طلبات الحضور وإبلاغ الغياب ----------
+const ATT_HINTS = {
+  forgot_in: "يُعتمد من مديرك المباشر ثم الموارد البشرية، وتُضاف بصمة الحضور بالوقت الذي تحدده.",
+  forgot_out: "يُعتمد من مديرك المباشر ثم الموارد البشرية، وتُضاف بصمة الانصراف.",
+  correct: "يُعدَّل وقت البصمة الموجودة بعد الاعتماد.",
+  offsite: "حدّد وقت بداية العمل خارج الموقع ونهايته؛ يُحتسب حضوراً بعد الاعتماد.",
+  absence: "يُقبل إشعار اليوم حتى مضي ساعة على بداية دوامك. الغياب بإشعار يُخصم يوماً، وبدونه يُخصم أجر اليوم مع جزاء.",
+};
+const ATT_STATUS_CLASS = { pending: "pending", approved: "approved", rejected: "rejected", cancelled: "rejected" };
+
+function updateAttForm() {
+  const f = $("att-form");
+  const k = f.kind.value;
+  $("att-action-f").hidden = k !== "correct";
+  $("att-t2f").hidden = k !== "offsite";
+  $("att-times").hidden = k === "absence";
+  $("att-t1").textContent = k === "offsite" ? "من" : "الوقت الصحيح";
+  $("att-reason-l").textContent = k === "absence" ? "سبب الغياب (اختياري)" : "السبب";
+  $("att-hint").textContent = ATT_HINTS[k];
+}
+$("att-form").kind.addEventListener("change", updateAttForm);
+
+$("att-new").addEventListener("click", () => {
+  const f = $("att-form");
+  f.reset();
+  $("att-error").hidden = true;
+  f.work_date.value = isoDate(serverNow());
+  f.work_date.max = isoDate(new Date(serverNow().getTime() + 30 * 86400000));
+  updateAttForm();
+  $("att-dlg").showModal();
 });
+
+$("att-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const k = f.kind.value;
+  const err = $("att-error");
+  err.hidden = true;
+  try {
+    if (k === "absence") {
+      await api("/api/my/absence-notices", { method: "POST", body: JSON.stringify({ date: f.work_date.value, note: f.reason.value.trim() || null }) });
+      toast("تم تسجيل إشعار الغياب وإبلاغ مديرك");
+    } else {
+      await api("/api/my/attendance-requests", { method: "POST", body: JSON.stringify({
+        kind: k, work_date: f.work_date.value, time_from: f.time_from.value, time_to: k === "offsite" ? f.time_to.value : null,
+        action: k === "correct" ? f.action.value : null, reason: f.reason.value.trim() }) });
+      toast("أُرسل طلبك إلى مديرك المباشر");
+    }
+    $("att-dlg").close();
+    loadAttRequests();
+  } catch (e) { err.textContent = e.message; err.hidden = false; }
+});
+
+async function loadAttRequests() {
+  if (!token) return;
+  try {
+    const r = await api("/api/my/attendance-requests");
+    const ul = $("att-list");
+    ul.replaceChildren();
+    $("att-h").hidden = r.requests.length === 0;
+    $("att-month").textContent = `· هذا الشهر: ${r.month_count}`;
+    for (const q of r.requests.slice(0, 10)) {
+      const li = document.createElement("li");
+      li.className = "req-item";
+      const t = document.createElement("div");
+      t.textContent = `${q.kind_label} — ${q.work_date} ${q.time_from}${q.time_to ? "–" + q.time_to : ""}`;
+      const st = document.createElement("span");
+      st.className = "status " + (ATT_STATUS_CLASS[q.status] || "");
+      st.textContent = q.status_label;
+      li.append(t, st);
+      if (q.status === "pending") {
+        const b = document.createElement("button");
+        b.className = "btn btn-ghost btn-sm"; b.type = "button"; b.textContent = "إلغاء";
+        b.addEventListener("click", async () => { try { await api(`/api/my/attendance-requests/${q.id}/cancel`, { method: "POST" }); loadAttRequests(); } catch (e) { toast(e.message, true); } });
+        li.append(b);
+      }
+      ul.append(li);
+    }
+  } catch {}
+}

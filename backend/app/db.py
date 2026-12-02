@@ -105,6 +105,35 @@ CREATE TABLE IF NOT EXISTS employee_leave_types (
     PRIMARY KEY (employee_id, type_code)
 );
 
+-- مستويات الانتداب: بدل يومي ثابت لكل مستوى وظيفي (من الإعدادات)
+CREATE TABLE IF NOT EXISTS assignment_levels (
+    code            TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    daily_allowance REAL NOT NULL DEFAULT 0,
+    active          INTEGER NOT NULL DEFAULT 1,
+    sort            INTEGER NOT NULL DEFAULT 0
+);
+
+-- الانتداب: يطلبه الموظف (إن كان مفعّلاً له) ويعتمده المدير المباشر
+CREATE TABLE IF NOT EXISTS assignments (
+    id              INTEGER PRIMARY KEY,
+    employee_id     INTEGER NOT NULL REFERENCES employees(id),
+    destination     TEXT NOT NULL,
+    start_date      TEXT NOT NULL,
+    end_date        TEXT NOT NULL,
+    reason          TEXT,
+    level_name      TEXT,
+    daily_allowance REAL NOT NULL DEFAULT 0,          -- لقطة وقت الطلب
+    days            INTEGER NOT NULL,
+    total           REAL NOT NULL DEFAULT 0,
+    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+    decided_by      INTEGER REFERENCES employees(id),
+    decided_at      TEXT,
+    decision_note   TEXT,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_assign_emp ON assignments(employee_id, start_date);
+
 -- اعتماد الإضافي الشهري: المدير المباشر ثم الموارد البشرية — لا يُحتسب إلا المعتمد
 CREATE TABLE IF NOT EXISTS overtime_approvals (
     employee_id        INTEGER NOT NULL REFERENCES employees(id),
@@ -331,6 +360,8 @@ MIGRATIONS = [
     ("employees", "mobile", "TEXT"),
     ("employees", "must_change_pin", "INTEGER NOT NULL DEFAULT 0"),
     ("employees", "manager_id", "INTEGER"),
+    ("employees", "job_level", "TEXT"),                  # مستوى الانتداب (من assignment_levels)
+    ("employees", "assignment_enabled", "INTEGER NOT NULL DEFAULT 0"),
     ("leave_requests", "stage", "TEXT"),                 # manager | hr (للمعلّق)
     ("leave_requests", "manager_decided_by", "INTEGER"),
     ("leave_requests", "manager_decided_at", "TEXT"),

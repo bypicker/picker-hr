@@ -286,6 +286,7 @@ async function loadRequests() {
     leaveTypesFull = r.types || [];
     renderRequests(r);
     loadAttRequests();
+    loadAssignments();
   } catch {}
 }
 
@@ -642,6 +643,60 @@ async function loadAttRequests() {
         const b = document.createElement("button");
         b.className = "btn btn-ghost btn-sm"; b.type = "button"; b.textContent = "إلغاء";
         b.addEventListener("click", async () => { try { await api(`/api/my/attendance-requests/${q.id}/cancel`, { method: "POST" }); loadAttRequests(); } catch (e) { toast(e.message, true); } });
+        li.append(b);
+      }
+      ul.append(li);
+    }
+  } catch {}
+}
+
+// ---------- الانتداب ----------
+let asgInfo = null;
+function updateAsgSummary() {
+  const f = $("asg-form");
+  if (!asgInfo || !f.start_date.value || !f.end_date.value) { $("asg-summary").textContent = ""; return; }
+  const days = Math.round((new Date(f.end_date.value) - new Date(f.start_date.value)) / 86400000) + 1;
+  $("asg-summary").textContent = days > 0 ? `${days} يوم × ${asgInfo.daily_allowance} ريال = ${days * asgInfo.daily_allowance} ريال (${asgInfo.level})` : "";
+}
+$("asg-form").addEventListener("input", updateAsgSummary);
+$("asg-new").addEventListener("click", () => {
+  const f = $("asg-form");
+  f.reset(); $("asg-error").hidden = true;
+  f.start_date.value = f.end_date.value = isoDate(serverNow());
+  updateAsgSummary();
+  $("asg-dlg").showModal();
+});
+$("asg-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    await api("/api/my/assignments", { method: "POST", body: JSON.stringify({
+      destination: f.destination.value.trim(), start_date: f.start_date.value, end_date: f.end_date.value, reason: f.reason.value.trim() || null }) });
+    $("asg-dlg").close(); toast("أُرسل طلب الانتداب إلى مديرك المباشر"); loadAssignments();
+  } catch (e) { $("asg-error").textContent = e.message; $("asg-error").hidden = false; }
+});
+async function loadAssignments() {
+  if (!token) return;
+  try {
+    const r = await api("/api/my/assignments");
+    asgInfo = r;
+    $("asg-new").hidden = !r.enabled;
+    $("asg-h").hidden = !r.requests.length;
+    $("asg-now").hidden = !r.active_now;
+    if (r.active_now) $("asg-now").textContent = `أنت منتدب الآن إلى ${r.active_now} — يمكنك البصمة من أي مكان (يُحفظ موقعك).`;
+    const ul = $("asg-list");
+    ul.replaceChildren();
+    for (const q of r.requests.slice(0, 8)) {
+      const li = document.createElement("li"); li.className = "req-item";
+      const t = document.createElement("div");
+      t.textContent = `${q.destination} — ${q.start_date} إلى ${q.end_date} (${q.total} ريال)`;
+      const st = document.createElement("span");
+      st.className = "status " + (q.status === "approved" ? "approved" : q.status === "pending" ? "pending" : "rejected");
+      st.textContent = q.status_label;
+      li.append(t, st);
+      if (q.status === "pending") {
+        const b = document.createElement("button"); b.className = "btn btn-ghost btn-sm"; b.type = "button"; b.textContent = "إلغاء";
+        b.addEventListener("click", async () => { try { await api(`/api/my/assignments/${q.id}/cancel`, { method: "POST" }); loadAssignments(); } catch (e) { toast(e.message, true); } });
         li.append(b);
       }
       ul.append(li);

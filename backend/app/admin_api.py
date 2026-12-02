@@ -253,7 +253,7 @@ def reset_device(device_id: int):
 # ---------- الموظفين ----------
 
 EMP_FIELDS = ("id, code, name, job_title, department, role, allow_mobile, scope, shift_id,"
-              " hire_date, annual_leave_days, email, mobile, manager_id, odoo_employee_id, active")
+              " hire_date, annual_leave_days, email, mobile, manager_id, job_level, assignment_enabled, odoo_employee_id, active")
 
 
 class EmployeeIn(BaseModel):
@@ -270,6 +270,8 @@ class EmployeeIn(BaseModel):
     email: str | None = Field(default=None, max_length=120, pattern=r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$")
     mobile: str | None = Field(default=None, max_length=20, pattern=r"^$|^\+?[\d\s-]{7,20}$")
     manager_id: int | None = None        # المدير المباشر
+    job_level: str | None = Field(default=None, max_length=40)   # مستوى الانتداب
+    assignment_enabled: bool = False      # يحق له طلب انتداب
     leave_privileges: list[str] | None = None   # أنواع إجازات الامتياز (مثل الاضطرارية). None = بدون تغيير
     odoo_employee_id: int | None = None
     active: bool = True
@@ -279,6 +281,7 @@ class EmployeeIn(BaseModel):
 def _emp_out(r) -> dict:
     d = dict(r)
     d["allow_mobile"], d["active"] = bool(d["allow_mobile"]), bool(d["active"])
+    d["assignment_enabled"] = bool(d.get("assignment_enabled"))
     return d
 
 
@@ -371,10 +374,10 @@ def create_employee(body: EmployeeIn, me=Depends(require_hr)):
             if body.leave_privileges is not None:
                 leaves.set_privileges(conn, eid, body.leave_privileges)
             conn.execute("UPDATE employees SET hire_date = ?, annual_leave_days = ?, email = ?, mobile = ?,"
-                         " manager_id = ?, must_change_pin = 1 WHERE id = ?",
+                         " manager_id = ?, job_level = ?, assignment_enabled = ?, must_change_pin = 1 WHERE id = ?",
                          (body.hire_date.isoformat() if body.hire_date else None, body.annual_leave_days,
                           (body.email or "").strip() or None, (body.mobile or "").strip() or None,
-                          body.manager_id, eid))
+                          body.manager_id, (body.job_level or None), 1 if body.assignment_enabled else 0, eid))
             _odoo(lambda: odoo_sync.push_employee(conn, eid, body.pin))   # أودو أولاً، وإلا نلغي
             conn.execute("COMMIT")
         except sqlite3.IntegrityError:
@@ -400,6 +403,8 @@ def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
         values["department"] = (values["department"] or "").strip() or None
         values["allow_mobile"] = 1 if body.allow_mobile else 0
         values["active"] = 1 if body.active else 0
+        values["assignment_enabled"] = 1 if body.assignment_enabled else 0
+        values["job_level"] = body.job_level or None
         values["hire_date"] = body.hire_date.isoformat() if body.hire_date else None
         values["email"] = (body.email or "").strip() or None
         values["mobile"] = (body.mobile or "").strip() or None

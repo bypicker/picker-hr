@@ -136,6 +136,8 @@
     <p class="muted a-empty card" id="admin-req-empty" hidden>لا توجد طلبات بانتظار الاعتماد 👌</p>
     <h3 class="sub-h" id="att-admin-h" hidden>طلبات الحضور</h3>
     <div class="req-grid" id="att-admin-list"></div>
+    <h3 class="sub-h" id="asg-admin-h" hidden>طلبات الانتداب</h3>
+    <div class="req-grid" id="asg-admin-list"></div>
   </main>
 
   <!-- ============ المساءلات ============ -->
@@ -334,6 +336,13 @@
         <ul class="s-list" id="lt-list"></ul>
       </section>
 
+      <!-- مستويات الانتداب -->
+      <section class="card s-card">
+        <div class="s-head"><h2>مستويات الانتداب</h2><button class="btn btn-outline btn-sm" id="al-lvl-add" type="button">+ مستوى</button></div>
+        <p class="muted small">بدل يومي ثابت لكل مستوى وظيفي. يُسند المستوى للموظف من ملفه، ويُفعَّل له طلب الانتداب.</p>
+        <ul class="s-list" id="lvl-list"></ul>
+      </section>
+
       <!-- الغياب -->
       <section class="card s-card">
         <div class="s-head"><h2>الغياب</h2></div>
@@ -410,6 +419,8 @@
         <label class="field"><span>القسم</span><input name="department" list="dept-list"><datalist id="dept-list"></datalist></label>
         <label class="field"><span>الوردية</span><select name="shift_id"></select></label>
         <label class="field"><span>المدير المباشر</span><select name="manager_id"></select></label>
+        <label class="field"><span>مستوى الانتداب (يحدد البدل اليومي)</span><select name="job_level"></select></label>
+        <label class="check"><input type="checkbox" name="assignment_enabled"><span> يحق له طلب انتداب</span></label>
         <label class="field"><span>تاريخ المباشرة</span><input name="hire_date" type="date"></label>
         <label class="field"><span>البريد الإلكتروني (للإشعارات)</span><input name="email" type="email" dir="ltr" placeholder="name@company.com"></label>
         <label class="field"><span>الجوال</span><input name="mobile" type="tel" dir="ltr" inputmode="tel" placeholder="05xxxxxxxx"></label>

@@ -136,6 +136,7 @@
           <article class="card" id="requests-card">
             <div class="card-head">
               <h2>طلباتي</h2>
+              <button class="btn btn-outline btn-sm" id="asg-new" hidden>طلب انتداب</button>
               <button class="btn btn-outline btn-sm" id="att-new">حضور / غياب</button>
               <button class="btn btn-outline btn-sm" id="req-new">+ طلب جديد</button>
             </div>
@@ -144,6 +145,9 @@
             <ul class="req-list" id="req-list"></ul>
             <h3 class="sub-h" id="att-h" hidden>طلبات الحضور <span class="muted small" id="att-month"></span></h3>
             <ul class="req-list" id="att-list"></ul>
+            <h3 class="sub-h" id="asg-h" hidden>الانتداب</h3>
+            <p class="muted small" id="asg-now" hidden></p>
+            <ul class="req-list" id="asg-list"></ul>
             <p class="muted" id="req-empty" hidden>لا توجد لديك طلبات.</p>
           </article>
         </div>
@@ -212,6 +216,25 @@
       <div class="dialog-actions">
         <button type="button" class="btn btn-ghost" data-close>إلغاء</button>
         <button type="submit" class="btn btn-secondary">إرسال</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- طلب انتداب -->
+  <dialog id="asg-dlg" class="dialog">
+    <form id="asg-form" method="dialog" novalidate>
+      <h2>طلب انتداب</h2>
+      <label class="field"><span>جهة الانتداب / المدينة</span><input name="destination" maxlength="120" required></label>
+      <div class="form-grid">
+        <label class="field"><span>من تاريخ</span><input type="date" name="start_date" required></label>
+        <label class="field"><span>إلى تاريخ</span><input type="date" name="end_date" required></label>
+      </div>
+      <label class="field"><span>سبب الانتداب</span><textarea name="reason" rows="2" maxlength="300"></textarea></label>
+      <p class="muted small" id="asg-summary"></p>
+      <p class="form-error" id="asg-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close>إلغاء</button>
+        <button type="submit" class="btn btn-secondary">إرسال الطلب</button>
       </div>
     </form>
   </dialog>

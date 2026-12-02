@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from fastapi.responses import Response
 
-from . import absence, admin_api, attendance_requests, overtime, config, db, export, geo, hall, importer, inquiries, leaves, notify, odoo_sync, report, supervisor, throttle, workday
+from . import absence, admin_api, assignments, attendance_requests, overtime, config, db, export, geo, hall, importer, inquiries, leaves, notify, odoo_sync, report, supervisor, throttle, workday
 from .deps import bearer as _bearer, current_device, current_session, require_admin
 from .attendance import ACTIONS, InvalidTransition, summarize
 
@@ -54,6 +54,7 @@ app.include_router(inquiries.router)
 app.include_router(absence.router)
 app.include_router(attendance_requests.router)
 app.include_router(overtime.router)
+app.include_router(assignments.router)
 app.include_router(importer.router)
 
 
@@ -207,12 +208,21 @@ def punch(body: PunchIn, background: BackgroundTasks, emp=Depends(current_sessio
         else:
             if not emp["allow_mobile"]:
                 raise HTTPException(403, "تسجيل بصمتك متاح من جهاز المصنع فقط")
-            check = geo.check_location(conn, body.lat, body.lng, body.accuracy)
-            if not check.ok:
-                raise HTTPException(403, check.message)
-            source = "mobile"
-            meta = {"location_id": check.location_id, "lat": body.lat, "lng": body.lng,
-                    "accuracy_m": body.accuracy, "distance_m": round(check.distance_m, 1)}
+            trip = assignments.active_today(conn, emp["id"], db.local_date(db.utcnow()))
+            if trip is not None:
+                # منتدب: من أي مكان، لكن الموقع إلزامي ويُحفظ
+                if body.lat is None or body.lng is None or not (-90 <= body.lat <= 90 and -180 <= body.lng <= 180):
+                    raise HTTPException(403, "فعّل الموقع لتسجيل البصمة أثناء الانتداب")
+                source = "mobile"
+                meta = {"lat": body.lat, "lng": body.lng, "accuracy_m": body.accuracy,
+                        "note": f"انتداب: {trip['destination']}"}
+            else:
+                check = geo.check_location(conn, body.lat, body.lng, body.accuracy)
+                if not check.ok:
+                    raise HTTPException(403, check.message)
+                source = "mobile"
+                meta = {"location_id": check.location_id, "lat": body.lat, "lng": body.lng,
+                        "accuracy_m": body.accuracy, "distance_m": round(check.distance_m, 1)}
         if body.action == "break_start":
             meta["reason_id"] = hall.check_reason(conn, body.reason_id)
         try:

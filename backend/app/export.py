@@ -75,8 +75,8 @@ def monthly_xlsx(rep: dict) -> bytes:
     headers = ["الرقم الوظيفي", "الموظف", "القسم", "أيام الدوام", "أيام الحضور", "أيام الغياب", "أيام الإجازة",
                "مرات التأخير", "دقائق التأخير", "ساعات العمل", "الساعات المطلوبة", "ساعات النقص",
                "أيام النقص", "الإضافي المحسوب", "الإضافي المعتمد", "ساعات الاستئذان", "مرات تجاوز الاستراحة",
-               "مرات الخروج من الصالة", "دقائق خارج الصالة", "غياب بإشعار", "غياب بدون إشعار", "خصم الغياب (أيام)"]
-    ws = _sheet(wb, "الملخص", headers, [13, 24, 16, 11, 11, 11, 11, 11, 11, 12, 13, 12, 11, 12, 12, 13, 13, 13, 13, 11, 11, 13],
+               "مرات الخروج من الصالة", "دقائق خارج الصالة", "غياب بإشعار", "غياب بدون إشعار", "خصم الغياب (أيام)", "أيام الانتداب", "بدل الانتداب"]
+    ws = _sheet(wb, "الملخص", headers, [13, 24, 16, 11, 11, 11, 11, 11, 11, 12, 13, 12, 11, 12, 12, 13, 13, 13, 13, 11, 11, 13, 11, 12],
                 first=True)
     for e in rep["employees"]:
         ws.append([e["code"], e["name"], e["department"] or "", e["workdays"], e["present_days"], e["absent_days"],
@@ -84,7 +84,8 @@ def monthly_xlsx(rep: dict) -> bytes:
                    hours(e["required_seconds"]), hours(e["short_seconds"]), e["short_days"],
                    hours(e["overtime_seconds"]), hours(e["overtime_approved_seconds"]), hours(e["permission_seconds"]),
                    e["break_over_count"], e["exit_count"], round(e["outside_seconds"] / 60),
-                   e["notice_days"], e["no_notice_days"], e["absence_deduction_days"]])
+                   e["notice_days"], e["no_notice_days"], e["absence_deduction_days"],
+                   e["assignment_days"], e["assignment_allowance"]])
     _style_rows(ws, alert_cols={6, 8, 9, 12, 13, 17})
 
     # ---------- التفاصيل اليومية ----------

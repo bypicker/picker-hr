@@ -25,10 +25,12 @@ views.requests = async function loadRequests() {
     reqData = await api(`/api/admin/leaves?status=${reqFilter}`);
     attData = await api(`/api/admin/attendance-requests?status=${reqFilter}`);
     const b = $("pending-badge");
-    const total = reqData.pending_count + attData.pending_count;
+    asgData = await api(`/api/admin/assignments?status=${reqFilter}`);
+    const total = reqData.pending_count + attData.pending_count + asgData.pending_count;
     b.textContent = total; b.hidden = !total;
     renderAdminRequests();
     renderAttRequests();
+    renderAssignments();
   } catch (err) { if (err.status !== 401) toast(err.message, true); }
 };
 
@@ -442,3 +444,41 @@ async function openOvertime() {
   } catch (e) { toast(e.message, true); }
 }
 $("m-overtime").addEventListener("click", openOvertime);
+
+// ---------- طلبات الانتداب ----------
+let asgData = { requests: [] };
+function renderAssignments() {
+  const box = $("asg-admin-list");
+  box.replaceChildren();
+  $("asg-admin-h").hidden = asgData.requests.length === 0;
+  for (const r of asgData.requests) {
+    const card = el("article", "card req-card" + (r.status === "pending" ? " is-pending" : ""));
+    const top = el("div", "req-top");
+    const who = el("div");
+    who.append(el("div", "emp-name", r.employee_name), el("div", "emp-meta", [r.employee_code, r.department].filter(Boolean).join(" · ")));
+    top.append(who, el("span", "status " + r.status, r.status_label));
+    const what = el("div", "req-what");
+    what.append(el("strong", null, `انتداب إلى ${r.destination}`), ` · ${r.start_date} إلى ${r.end_date} (${r.days} يوم)`);
+    card.append(top, what, el("p", "req-meta", `${r.level_name || ""}: ${r.daily_allowance} ريال/يوم ← الإجمالي ${r.total} ريال`));
+    if (r.reason) card.append(el("p", "req-reason", `"${r.reason}"`));
+    if (r.status !== "pending" && r.decided_by_name) card.append(el("p", "req-meta", `${r.status_label} بواسطة ${r.decided_by_name}` + (r.decision_note ? ` — ${r.decision_note}` : "")));
+    if (r.status === "pending" && r.can_decide) {
+      const acts = el("div", "req-actions");
+      const ok = el("button", "btn btn-secondary btn-sm", "اعتماد");
+      const no = el("button", "btn btn-ghost btn-sm", "رفض");
+      for (const [b, dec] of [[ok, "approved"], [no, "rejected"]]) {
+        b.addEventListener("click", async () => {
+          const note = dec === "rejected" ? prompt("سبب الرفض (اختياري)", "") : null;
+          if (dec === "rejected" && note === null) return;
+          try {
+            await api(`/api/admin/assignments/${r.id}/decide`, { method: "POST", body: JSON.stringify({ decision: dec, note: note || null }) });
+            toast(dec === "approved" ? "تم اعتماد الانتداب" : "تم الرفض"); views.requests();
+          } catch (e) { toast(e.message, true); }
+        });
+        acts.append(b);
+      }
+      card.append(acts);
+    }
+    box.append(card);
+  }
+}

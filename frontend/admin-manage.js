@@ -18,7 +18,8 @@ function formError(id, msg) {
 }
 
 async function fetchSettings() {
-  const [s, lt, ab] = await Promise.all([api("/api/admin/settings"), api("/api/admin/leave-types"), api("/api/absence/settings")]);
+  const [s, lt, ab, lv] = await Promise.all([api("/api/admin/settings"), api("/api/admin/leave-types"), api("/api/absence/settings"), api("/api/admin/assignment-levels")]);
+  s.assignment_levels = lv;
   settings = s;
   settings.leave_types = lt;
   settings.absence = ab;
@@ -118,6 +119,13 @@ function openEmployee(emp) {
   const pool = employees.filter((x) => x.active && (!emp || x.id !== emp.id)).sort((a, b) => a.name.localeCompare(b.name, "ar"));
   for (const x of pool) { const o = el("option", null, `${x.name} (${x.code})`); o.value = x.id; f.manager_id.append(o); }
   f.manager_id.value = v.manager_id ?? "";
+  f.job_level.replaceChildren(el("option", null, "— بدون —"));
+  f.job_level.firstChild.value = "";
+  for (const l of (settings.assignment_levels || []).filter((x) => x.active || x.code === v.job_level)) {
+    const o = el("option", null, `${l.name} — ${l.daily_allowance} ريال/يوم`); o.value = l.code; f.job_level.append(o);
+  }
+  f.job_level.value = v.job_level ?? "";
+  f.assignment_enabled.checked = !!v.assignment_enabled;
   f.hire_date.value = v.hire_date || "";
   f.annual_leave_days.value = v.annual_leave_days ?? "";
   // امتيازات الإجازات (الأنواع المخصصة لموظفين محددين)
@@ -210,6 +218,8 @@ $("emp-form").addEventListener("submit", async (ev) => {
     scope: f.querySelector("[name=scope]:checked").value,
     shift_id: f.shift_id.value ? Number(f.shift_id.value) : null,
     manager_id: f.manager_id.value ? Number(f.manager_id.value) : null,
+    job_level: f.job_level.value || null,
+    assignment_enabled: f.assignment_enabled.checked,
     hire_date: f.hire_date.value || null,
     annual_leave_days: f.annual_leave_days.value === "" ? null : Number(f.annual_leave_days.value),
     leave_privileges: [...$("emp-privs").querySelectorAll("input:checked")].map((i) => i.value),
@@ -263,6 +273,7 @@ function renderSettings() {
   loadOdoo();
   renderShifts();
   renderLeaveTypes();
+  renderLevels();
   const af = $("absence-form");
   for (const k of ["cutoff_minutes", "fixed_total", "default_mode"]) af[k].value = settings.absence[k];
   renderHolidays();
@@ -810,3 +821,39 @@ $("absence-form").addEventListener("submit", async (ev) => {
     toast("تم حفظ إعدادات الغياب");
   } catch (e) { toast(e.message, true); }
 });
+
+// ---------- مستويات الانتداب ----------
+function renderLevels() {
+  const ul = $("lvl-list");
+  ul.replaceChildren();
+  for (const l of settings.assignment_levels || []) {
+    ul.append(listItem(l.name, `${l.daily_allowance} ريال في اليوم`, [["تعديل", () => openLevel(l)]], l.active ? null : "موقوف"));
+  }
+}
+function openLevel(l) {
+  const d = inqDialog();
+  const f = el("form", "inq-create");
+  f.append(el("h2", null, l ? `تعديل: ${l.name}` : "مستوى انتداب جديد"));
+  const mk = (label, name, value, type, attrs = {}) => {
+    const lab = el("label", "field"); const i = el("input"); i.name = name; i.type = type; i.value = value ?? ""; Object.assign(i, attrs);
+    lab.append(el("span", null, label), i); f.append(lab); return i;
+  };
+  mk("اسم المستوى (مثل: مدير، موظف، عامل)", "name", l?.name, "text", { required: true, maxLength: 60 });
+  mk("البدل اليومي (ريال)", "daily_allowance", l?.daily_allowance ?? 0, "number", { min: 0, step: 5, required: true });
+  const chk = el("label", "check"); const ci = el("input"); ci.type = "checkbox"; ci.name = "active"; ci.checked = l ? l.active : true;
+  chk.append(ci, el("span", null, " فعّال")); f.append(chk);
+  const err = el("p", "form-error"); err.hidden = true;
+  const acts = el("div", "dialog-actions");
+  const back = el("button", "btn btn-ghost", "رجوع"); back.type = "button"; back.addEventListener("click", () => d.close());
+  acts.append(back, el("button", "btn btn-secondary", "حفظ")); f.append(err, acts);
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const body = { name: f.name.value.trim(), daily_allowance: Number(f.daily_allowance.value), active: f.active.checked };
+    try {
+      await api(l ? `/api/admin/assignment-levels/${l.code}` : "/api/admin/assignment-levels", { method: l ? "PUT" : "POST", body: JSON.stringify(body) });
+      d.close(); toast("تم الحفظ"); views.settings();
+    } catch (e2) { err.textContent = e2.message; err.hidden = false; }
+  });
+  d.append(f); d.showModal();
+}
+$("al-lvl-add").addEventListener("click", () => openLevel(null));

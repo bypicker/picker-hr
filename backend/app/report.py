@@ -200,6 +200,12 @@ def monthly_report(conn, year: int, month: int, now: datetime, viewer=None, with
             **t, **({"days": days} if with_days else {}),
         })
 
+    from . import assignments
+    trips = assignments.month_totals(conn, start, end)
+    for row in rows:
+        t = trips.get(row["id"], [0, 0.0])
+        row["assignment_days"], row["assignment_allowance"] = t[0], round(t[1], 2)
+
     # الإضافي المعتمد فقط هو المحتسب في الصرف
     ot = {r["employee_id"]: r for r in conn.execute("SELECT * FROM overtime_approvals WHERE month = ?", (f"{year:04d}-{month:02d}",))}
     for row in rows:

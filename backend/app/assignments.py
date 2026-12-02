@@ -194,3 +194,18 @@ def decide(aid: int, body: DecisionIn, me=Depends(require_admin)):
                       f"{r['destination']} — {r['start_date']} إلى {r['end_date']}" + (f" — {note}" if note else ""),
                       "/#requests", f"assign_decision:{aid}")
     return {"ok": True}
+
+
+# ---------- مواقع بصمات الميدان والمنتدبين (للمدير على الخريطة) ----------
+
+@router.get("/api/admin/field-punches")
+def field_punches(day: date | None = Query(default=None, alias="date"), me=Depends(require_admin)):
+    with db.connect() as conn:
+        d = day or db.local_date(db.utcnow())
+        clause, args = scope_clause(conn, me, "v.employee_id")
+        rows = conn.execute(
+            "SELECT v.id, v.employee_id, v.action, v.ts, v.lat, v.lng, v.accuracy_m, v.note, e.name, e.code, e.department"
+            " FROM attendance_events v JOIN employees e ON e.id = v.employee_id"
+            " WHERE v.work_date = ? AND v.lat IS NOT NULL AND v.location_id IS NULL AND v.source = 'mobile'" + clause +
+            " ORDER BY v.ts DESC", (d.isoformat(), *args)).fetchall()
+        return {"date": d.isoformat(), "punches": [dict(r) for r in rows]}

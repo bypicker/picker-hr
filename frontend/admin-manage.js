@@ -126,6 +126,17 @@ function openEmployee(emp) {
   }
   f.job_level.value = v.job_level ?? "";
   f.assignment_enabled.checked = !!v.assignment_enabled;
+  f.field_staff.checked = !!v.field_staff;
+  const myLocs = new Set(v.location_ids || []);
+  const lbox = $("emp-locs");
+  lbox.replaceChildren();
+  for (const l of settings.locations || []) {
+    const lab = el("label", "check");
+    const inp = el("input"); inp.type = "checkbox"; inp.value = l.id; inp.checked = myLocs.has(l.id);
+    lab.append(inp, el("span", null, ` ${l.name}`));
+    lbox.append(lab);
+  }
+  $("emp-locs-field").hidden = !(settings.locations || []).length;
   f.hire_date.value = v.hire_date || "";
   f.annual_leave_days.value = v.annual_leave_days ?? "";
   // امتيازات الإجازات (الأنواع المخصصة لموظفين محددين)
@@ -220,6 +231,8 @@ $("emp-form").addEventListener("submit", async (ev) => {
     manager_id: f.manager_id.value ? Number(f.manager_id.value) : null,
     job_level: f.job_level.value || null,
     assignment_enabled: f.assignment_enabled.checked,
+    field_staff: f.field_staff.checked,
+    location_ids: [...$("emp-locs").querySelectorAll("input:checked")].map((i) => Number(i.value)),
     hire_date: f.hire_date.value || null,
     annual_leave_days: f.annual_leave_days.value === "" ? null : Number(f.annual_leave_days.value),
     leave_privileges: [...$("emp-privs").querySelectorAll("input:checked")].map((i) => i.value),

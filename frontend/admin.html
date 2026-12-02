@@ -93,6 +93,12 @@
         <p id="empty" class="muted a-empty" hidden>لا يوجد موظفون في هذا التصنيف.</p>
       </div>
     </div>
+    <section class="card" id="field-card" hidden>
+      <h2>مواقع الميدان والمنتدبين</h2>
+      <p class="muted small">بصمات من خارج مواقع العمل (موظفو الميدان ومن في انتداب) مع موقعها وقت البصمة.</p>
+      <div id="field-map" style="height:320px;border-radius:12px;margin:10px 0"></div>
+      <ul class="s-list" id="field-list"></ul>
+    </section>
   </main>
 
   <!-- ============ الصالة الآن ============ -->
@@ -419,6 +425,8 @@
         <label class="field"><span>القسم</span><input name="department" list="dept-list"><datalist id="dept-list"></datalist></label>
         <label class="field"><span>الوردية</span><select name="shift_id"></select></label>
         <label class="field"><span>المدير المباشر</span><select name="manager_id"></select></label>
+        <label class="check"><input type="checkbox" name="field_staff"><span> موظف ميدان: يبصم من أي مكان ويُحفظ موقعه</span></label>
+        <div class="field" id="emp-locs-field"><span>مواقع البصمة المسموحة (بدون اختيار = كل المواقع)</span><div class="privs" id="emp-locs"></div></div>
         <label class="field"><span>مستوى الانتداب (يحدد البدل اليومي)</span><select name="job_level"></select></label>
         <label class="check"><input type="checkbox" name="assignment_enabled"><span> يحق له طلب انتداب</span></label>
         <label class="field"><span>تاريخ المباشرة</span><input name="hire_date" type="date"></label>

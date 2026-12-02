@@ -129,6 +129,7 @@ views.attendance = async function loadAttendance() {
     report = await api("/api/admin/daily" + (day ? `?date=${day}` : ""));
     setTZ(report.timezone);
     renderAttendance();
+    loadFieldPunches();
   } catch (err) {
     if (err.status !== 401) toast(err.message, true);
   }
@@ -262,3 +263,39 @@ window.addEventListener("DOMContentLoaded", async () => {
     enter(r.employee);
   } catch (err) { if (!token) showLogin(); else toast(err.message, true); }
 });
+
+// ---------- بصمات الميدان والمنتدبين على الخريطة ----------
+let fieldMap = null, fieldLayer = null;
+async function loadFieldPunches() {
+  try {
+    const r = await api("/api/admin/field-punches" + (day ? `?date=${day}` : ""));
+    $("field-card").hidden = r.punches.length === 0;
+    if (!r.punches.length) return;
+    if (!fieldMap) {
+      fieldMap = L.map("field-map", { scrollWheelZoom: false }).setView([r.punches[0].lat, r.punches[0].lng], 11);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(fieldMap);
+      fieldLayer = L.layerGroup().addTo(fieldMap);
+    }
+    fieldLayer.clearLayers();
+    const ACT = { check_in: "حضور", check_out: "انصراف", break_start: "خروج", break_end: "عودة" };
+    const ul = $("field-list");
+    ul.replaceChildren();
+    const pts = [];
+    for (const p of r.punches) {
+      const when = fmtTime(new Date(p.ts));
+      const text = `${p.name} — ${ACT[p.action] || p.action} ${when}` + (p.note ? ` · ${p.note}` : "");
+      L.marker([p.lat, p.lng]).bindPopup(text).addTo(fieldLayer);
+      pts.push([p.lat, p.lng]);
+      const li = el("li", "s-item");
+      const info = el("div", "s-info");
+      info.append(el("div", "s-title", p.name), el("div", "s-meta", `${ACT[p.action] || p.action} ${when}` + (p.note ? ` · ${p.note}` : "")));
+      const a = el("a", "btn btn-ghost btn-sm", "فتح في الخرائط");
+      a.href = `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=17/${p.lat}/${p.lng}`;
+      a.target = "_blank"; a.rel = "noopener";
+      li.append(info, a);
+      ul.append(li);
+    }
+    fieldMap.invalidateSize();
+    fieldMap.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
+  } catch (err) { /* الخريطة اختيارية */ }
+}

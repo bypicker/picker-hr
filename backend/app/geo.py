@@ -25,7 +25,8 @@ def distance_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 2 * r * math.asin(math.sqrt(a))
 
 
-def check_location(conn, lat: float | None, lng: float | None, accuracy: float | None) -> LocationCheck:
+def check_location(conn, lat: float | None, lng: float | None, accuracy: float | None,
+                   employee_id: int | None = None) -> LocationCheck:
     if lat is None or lng is None:
         return LocationCheck(False, "يجب السماح بالوصول إلى الموقع لتسجيل البصمة من الجوال")
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
@@ -34,6 +35,13 @@ def check_location(conn, lat: float | None, lng: float | None, accuracy: float |
         return LocationCheck(False, f"دقة الموقع ضعيفة ({accuracy:.0f} م). فعّل GPS وحاول مرة أخرى")
 
     locations = conn.execute("SELECT * FROM work_locations WHERE active = 1").fetchall()
+    if employee_id is not None:   # مواقع محددة للموظف؟ وإلا كل المواقع
+        mine = {r["location_id"] for r in conn.execute(
+            "SELECT location_id FROM employee_locations WHERE employee_id = ?", (employee_id,))}
+        if mine:
+            locations = [l for l in locations if l["id"] in mine]
+            if not locations:
+                return LocationCheck(False, "مواقع بصمتك المحددة موقوفة — تواصل مع الموارد البشرية")
     if not locations:
         return LocationCheck(False, "لم يتم تحديد مواقع العمل بعد — تواصل مع الموارد البشرية")
 

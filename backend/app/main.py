@@ -206,18 +206,19 @@ def punch(body: PunchIn, background: BackgroundTasks, emp=Depends(current_sessio
             device = conn.execute("SELECT location_id FROM devices WHERE id = ?", (device_id,)).fetchone()
             source, meta = "kiosk", {"device_id": device_id, "location_id": device["location_id"]}
         else:
-            if not emp["allow_mobile"]:
+            if not emp["allow_mobile"] and not emp["field_staff"]:
                 raise HTTPException(403, "تسجيل بصمتك متاح من جهاز المصنع فقط")
             trip = assignments.active_today(conn, emp["id"], db.local_date(db.utcnow()))
-            if trip is not None:
-                # منتدب: من أي مكان، لكن الموقع إلزامي ويُحفظ
+            if trip is not None or emp["field_staff"]:
+                # منتدب أو موظف ميدان: من أي مكان، لكن الموقع إلزامي ويُحفظ
+                label = f"انتداب: {trip['destination']}" if trip is not None else "ميدان"
                 if body.lat is None or body.lng is None or not (-90 <= body.lat <= 90 and -180 <= body.lng <= 180):
-                    raise HTTPException(403, "فعّل الموقع لتسجيل البصمة أثناء الانتداب")
+                    raise HTTPException(403, "فعّل الموقع لتسجيل البصمة (انتداب أو عمل ميداني)")
                 source = "mobile"
                 meta = {"lat": body.lat, "lng": body.lng, "accuracy_m": body.accuracy,
-                        "note": f"انتداب: {trip['destination']}"}
+                        "note": label}
             else:
-                check = geo.check_location(conn, body.lat, body.lng, body.accuracy)
+                check = geo.check_location(conn, body.lat, body.lng, body.accuracy, emp["id"])
                 if not check.ok:
                     raise HTTPException(403, check.message)
                 source = "mobile"

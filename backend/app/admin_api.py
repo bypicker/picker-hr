@@ -253,7 +253,7 @@ def reset_device(device_id: int):
 # ---------- الموظفين ----------
 
 EMP_FIELDS = ("id, code, name, job_title, department, role, allow_mobile, scope, shift_id,"
-              " hire_date, annual_leave_days, email, mobile, manager_id, job_level, assignment_enabled, odoo_employee_id, active")
+              " hire_date, annual_leave_days, email, mobile, manager_id, job_level, assignment_enabled, field_staff, odoo_employee_id, active")
 
 
 class EmployeeIn(BaseModel):
@@ -272,6 +272,8 @@ class EmployeeIn(BaseModel):
     manager_id: int | None = None        # المدير المباشر
     job_level: str | None = Field(default=None, max_length=40)   # مستوى الانتداب
     assignment_enabled: bool = False      # يحق له طلب انتداب
+    field_staff: bool = False             # موظف ميدان: بصمة من أي مكان مع حفظ الموقع
+    location_ids: list[int] | None = None  # مواقع البصمة المحددة. None = بدون تغيير، [] = كل المواقع
     leave_privileges: list[str] | None = None   # أنواع إجازات الامتياز (مثل الاضطرارية). None = بدون تغيير
     odoo_employee_id: int | None = None
     active: bool = True
@@ -282,6 +284,7 @@ def _emp_out(r) -> dict:
     d = dict(r)
     d["allow_mobile"], d["active"] = bool(d["allow_mobile"]), bool(d["active"])
     d["assignment_enabled"] = bool(d.get("assignment_enabled"))
+    d["field_staff"] = bool(d.get("field_staff"))
     return d
 
 
@@ -296,6 +299,7 @@ def list_employees():
             b = balance(conn, r, year, cal)
             row["annual_balance"] = {"remaining": b["remaining"], "total": b["total"], "pending": b["pending"]}
             row["leave_privileges"] = sorted(leaves.privileges(conn, r["id"]))
+            row["location_ids"] = _location_ids(conn, r["id"])
             out.append(row)
         return out
 
@@ -330,6 +334,18 @@ def add_adjustment(employee_id: int, body: AdjustmentIn, me=Depends(require_hr))
                      " VALUES (?,?,?,?,?,?)", (employee_id, body.year, body.days, body.note.strip(), me["id"],
                                                db.utcnow().isoformat()))
     return employee_balance(employee_id, body.year)
+
+
+def _location_ids(conn, employee_id: int) -> list[int]:
+    return sorted(r["location_id"] for r in conn.execute(
+        "SELECT location_id FROM employee_locations WHERE employee_id = ?", (employee_id,)))
+
+
+def _set_locations(conn, employee_id: int, ids: list[int]) -> None:
+    valid = {r["id"] for r in conn.execute("SELECT id FROM work_locations")}
+    conn.execute("DELETE FROM employee_locations WHERE employee_id = ?", (employee_id,))
+    conn.executemany("INSERT INTO employee_locations (employee_id, location_id) VALUES (?,?)",
+                     [(employee_id, i) for i in set(ids) if i in valid])
 
 
 def _check_manager(conn, employee_id: int | None, manager_id: int | None) -> None:
@@ -373,6 +389,9 @@ def create_employee(body: EmployeeIn, me=Depends(require_hr)):
             _check_manager(conn, eid, body.manager_id)
             if body.leave_privileges is not None:
                 leaves.set_privileges(conn, eid, body.leave_privileges)
+            if body.location_ids is not None:
+                _set_locations(conn, eid, body.location_ids)
+            conn.execute("UPDATE employees SET field_staff = ? WHERE id = ?", (1 if body.field_staff else 0, eid))
             conn.execute("UPDATE employees SET hire_date = ?, annual_leave_days = ?, email = ?, mobile = ?,"
                          " manager_id = ?, job_level = ?, assignment_enabled = ?, must_change_pin = 1 WHERE id = ?",
                          (body.hire_date.isoformat() if body.hire_date else None, body.annual_leave_days,
@@ -387,7 +406,7 @@ def create_employee(body: EmployeeIn, me=Depends(require_hr)):
             conn.execute("ROLLBACK")
             raise
         return _emp_out(conn.execute(f"SELECT {EMP_FIELDS} FROM employees WHERE id = ?", (eid,)).fetchone()) \
-            | {"leave_privileges": sorted(leaves.privileges(conn, eid))}
+            | {"leave_privileges": sorted(leaves.privileges(conn, eid)), "location_ids": _location_ids(conn, eid)}
 
 
 @router.put("/employees/{employee_id}")
@@ -398,12 +417,13 @@ def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
         _guard_roles(me, body, _get(conn, "employees", employee_id))
         if body.shift_id:
             _get(conn, "shifts", body.shift_id)
-        values = body.model_dump(exclude={"pin", "leave_privileges"})
+        values = body.model_dump(exclude={"pin", "leave_privileges", "location_ids"})
         values["name"] = values["name"].strip()
         values["department"] = (values["department"] or "").strip() or None
         values["allow_mobile"] = 1 if body.allow_mobile else 0
         values["active"] = 1 if body.active else 0
         values["assignment_enabled"] = 1 if body.assignment_enabled else 0
+        values["field_staff"] = 1 if body.field_staff else 0
         values["job_level"] = body.job_level or None
         values["hire_date"] = body.hire_date.isoformat() if body.hire_date else None
         values["email"] = (body.email or "").strip() or None
@@ -416,6 +436,8 @@ def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
             _update(conn, "employees", employee_id, values)
             if body.leave_privileges is not None:
                 leaves.set_privileges(conn, employee_id, body.leave_privileges)
+            if body.location_ids is not None:
+                _set_locations(conn, employee_id, body.location_ids)
             if body.pin:   # رمز تعيّنه الموارد البشرية ← الموظف يغيّره أول ما يدخل
                 db.set_pin(conn, employee_id, body.pin, must_change=employee_id != me["id"])
             _odoo(lambda: odoo_sync.push_employee(conn, employee_id, body.pin))
@@ -429,7 +451,7 @@ def update_employee(employee_id: int, body: EmployeeIn, me=Depends(require_hr)):
         if not body.active:
             conn.execute("DELETE FROM sessions WHERE employee_id = ?", (employee_id,))
         return _emp_out(conn.execute(f"SELECT {EMP_FIELDS} FROM employees WHERE id = ?", (employee_id,)).fetchone()) \
-            | {"leave_privileges": sorted(leaves.privileges(conn, employee_id))}
+            | {"leave_privileges": sorted(leaves.privileges(conn, employee_id)), "location_ids": _location_ids(conn, employee_id)}
 
 
 # ---------- الربط مع أودو ----------

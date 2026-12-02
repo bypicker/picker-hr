@@ -65,3 +65,30 @@ def test_not_enabled_and_no_level(env):
     with db.connect() as c:
         c.execute("UPDATE employees SET job_level = NULL WHERE id = ?", (ids["w"],))
     assert tc.post("/api/my/assignments", json=body, headers=auth(tc, "3")).status_code == 422
+
+
+def test_employee_locations_and_field_staff(env):
+    tc, ids = env
+    e, h = auth(tc, "4"), auth(tc, "1")
+    with db.connect() as c:
+        c.execute("INSERT INTO work_locations (name, lat, lng, radius_m) VALUES ('الفرع', 21.5, 39.2, 100)")
+        branch = c.execute("SELECT id FROM work_locations WHERE name = 'الفرع'").fetchone()[0]
+    at_branch = {"action": "check_in", "lat": 21.5, "lng": 39.2, "accuracy": 10}
+    at_factory = {"action": "check_in", "lat": 24.7, "lng": 46.7, "accuracy": 10}
+    assert tc.post("/api/attendance/punch", json=at_branch, headers=e).status_code == 200      # بلا تحديد: كل المواقع
+    with db.connect() as c:
+        c.execute("DELETE FROM attendance_events")
+    emp = [x for x in tc.get("/api/admin/employees", headers=h).json() if x["id"] == ids["o"]][0]
+    emp = {k: emp[k] for k in ("code", "name", "role", "scope", "active", "manager_id")} | {"location_ids": [branch + 100]}
+    emp["location_ids"] = [next(l["id"] for l in tc.get("/api/admin/settings", headers=h).json()["locations"] if l["name"] == "المصنع")]
+    assert tc.put(f"/api/admin/employees/{ids['o']}", json=emp, headers=h).status_code == 200
+    assert tc.post("/api/attendance/punch", json=at_branch, headers=e).status_code == 403      # الفرع ليس من مواقعه
+    assert tc.post("/api/attendance/punch", json=at_factory, headers=e).status_code == 200
+    # موظف ميدان: من أي مكان والموقع يُحفظ ويظهر للمدير
+    with db.connect() as c:
+        c.execute("DELETE FROM attendance_events")
+    emp["field_staff"] = True
+    assert tc.put(f"/api/admin/employees/{ids['o']}", json=emp, headers=h).status_code == 200
+    assert tc.post("/api/attendance/punch", json={"action": "check_in", "lat": 30.0, "lng": 35.0, "accuracy": 10}, headers=e).status_code == 200
+    r = tc.get("/api/admin/field-punches", headers=auth(tc, "2")).json()["punches"]
+    assert [(p["name"], p["lat"]) for p in r] == [("غير مفعّل", 30.0)]

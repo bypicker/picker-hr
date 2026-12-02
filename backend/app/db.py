@@ -105,6 +105,13 @@ CREATE TABLE IF NOT EXISTS employee_leave_types (
     PRIMARY KEY (employee_id, type_code)
 );
 
+-- مواقع البصمة المسموحة لكل موظف (بدون صفوف = كل المواقع الفعّالة)
+CREATE TABLE IF NOT EXISTS employee_locations (
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    location_id INTEGER NOT NULL REFERENCES work_locations(id),
+    PRIMARY KEY (employee_id, location_id)
+);
+
 -- مستويات الانتداب: بدل يومي ثابت لكل مستوى وظيفي (من الإعدادات)
 CREATE TABLE IF NOT EXISTS assignment_levels (
     code            TEXT PRIMARY KEY,
@@ -360,6 +367,7 @@ MIGRATIONS = [
     ("employees", "mobile", "TEXT"),
     ("employees", "must_change_pin", "INTEGER NOT NULL DEFAULT 0"),
     ("employees", "manager_id", "INTEGER"),
+    ("employees", "field_staff", "INTEGER NOT NULL DEFAULT 0"),   # يبصم من أي مكان مع حفظ الموقع
     ("employees", "job_level", "TEXT"),                  # مستوى الانتداب (من assignment_levels)
     ("employees", "assignment_enabled", "INTEGER NOT NULL DEFAULT 0"),
     ("leave_requests", "stage", "TEXT"),                 # manager | hr (للمعلّق)

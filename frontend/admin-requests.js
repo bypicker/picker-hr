@@ -252,7 +252,7 @@ function renderMonthlyRows() {
     cell(tr, "التأخير", e.late_count ? el("span", "alert-text", `${e.late_count} × (${durationText(e.late_seconds)})`) : "—", e.late_count ? "" : "dim");
     cell(tr, "ساعات العمل", `${hoursText(e.worked_seconds)} / ${hoursText(e.required_seconds)} س`, "num");
     cell(tr, "النقص", e.short_seconds ? el("span", "alert-text", `${durationText(e.short_seconds)}`) : "—", e.short_seconds ? "" : "dim");
-    cell(tr, "الإضافي", e.overtime_seconds ? durationText(e.overtime_seconds) : "—", e.overtime_seconds ? "" : "dim");
+    cell(tr, "الإضافي", e.overtime_seconds ? el("span", null, `${durationText(e.overtime_seconds)}` + (e.overtime_status === "approved" ? ` ✓ ${durationText(e.overtime_approved_seconds)}` : " (غير معتمد)")) : "—", e.overtime_seconds ? "" : "dim");
     cell(tr, "تجاوز الاستراحة", e.break_over_count ? el("span", "alert-text", `${e.break_over_count} مرة`) : "—", e.break_over_count ? "" : "dim");
     const b = el("button", "btn btn-ghost btn-sm", "الأيام");
     b.addEventListener("click", () => openMonthDays(e));
@@ -397,3 +397,48 @@ function renderAttRequests() {
     box.append(card);
   }
 }
+
+// ---------- اعتماد الإضافي الشهري ----------
+async function openOvertime() {
+  try {
+    const r = await api(`/api/admin/overtime?month=${month}`);
+    $("ot-title").textContent = `اعتماد الإضافي — ${month}`;
+    const tbody = $("ot-rows");
+    tbody.replaceChildren();
+    $("ot-empty").hidden = r.rows.length > 0;
+    const LABEL = { none: "لم يُراجع", pending: "بانتظار الموارد البشرية", approved: "معتمد", rejected: "مرفوض" };
+    for (const x of r.rows) {
+      const tr = document.createElement("tr");
+      const who = el("div");
+      who.append(el("div", "emp-name", x.name), el("div", "emp-meta", [x.code, x.department].filter(Boolean).join(" · ")));
+      cell(tr, "", who);
+      cell(tr, "المحسوب", durationText(x.computed_seconds), "num");
+      const inp = el("input"); inp.type = "number"; inp.min = 0; inp.step = 15; inp.className = "input-sm";
+      inp.value = Math.round((x.status === "pending" || x.status === "approved" ? x.approved_seconds : x.computed_seconds) / 60);
+      inp.disabled = !x.can_decide;
+      cell(tr, "المعتمد (دقيقة)", x.can_decide ? inp : (x.status === "approved" || x.status === "pending" ? durationText(x.approved_seconds) : "—"), "num");
+      cell(tr, "الحالة", el("span", "status " + (x.status === "approved" ? "approved" : x.status === "rejected" ? "rejected" : "pending"),
+        x.status === "none" || x.status === "pending" ? (x.stage === "manager" ? "بانتظار المدير المباشر" : LABEL[x.status] || "بانتظار الموارد البشرية") : LABEL[x.status]));
+      const acts = el("div", "req-actions");
+      if (x.can_decide) {
+        const ok = el("button", "btn btn-secondary btn-sm", x.final ? "اعتماد نهائي" : "موافقة وتحويل للموارد");
+        const no = el("button", "btn btn-ghost btn-sm", "رفض");
+        for (const [b, dec] of [[ok, "approved"], [no, "rejected"]]) {
+          b.addEventListener("click", async () => {
+            try {
+              await api("/api/admin/overtime/decide", { method: "POST", body: JSON.stringify({
+                employee_id: x.employee_id, month, decision: dec, approved_minutes: dec === "approved" ? Number(inp.value) : null }) });
+              toast(dec === "approved" ? (x.final ? "تم اعتماد الإضافي" : "حُوِّل للموارد البشرية") : "تم الرفض");
+              await openOvertime(); views.monthly();
+            } catch (e) { toast(e.message, true); }
+          });
+          acts.append(b);
+        }
+      } else if (!r.closed) acts.append(el("span", "muted small", "بعد انتهاء الشهر"));
+      cell(tr, "", acts, "row-action");
+      tbody.append(tr);
+    }
+    if (!$("ot-dlg").open) $("ot-dlg").showModal();
+  } catch (e) { toast(e.message, true); }
+}
+$("m-overtime").addEventListener("click", openOvertime);

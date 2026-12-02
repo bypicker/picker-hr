@@ -105,6 +105,23 @@ CREATE TABLE IF NOT EXISTS employee_leave_types (
     PRIMARY KEY (employee_id, type_code)
 );
 
+-- اعتماد الإضافي الشهري: المدير المباشر ثم الموارد البشرية — لا يُحتسب إلا المعتمد
+CREATE TABLE IF NOT EXISTS overtime_approvals (
+    employee_id        INTEGER NOT NULL REFERENCES employees(id),
+    month              TEXT NOT NULL,                 -- YYYY-MM
+    computed_seconds   INTEGER NOT NULL,              -- ما حسبه النظام وقت القرار
+    approved_seconds   INTEGER NOT NULL DEFAULT 0,
+    status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+    stage              TEXT,                          -- manager | hr
+    manager_decided_by INTEGER REFERENCES employees(id),
+    manager_decided_at TEXT,
+    manager_note       TEXT,
+    decided_by         INTEGER REFERENCES employees(id),
+    decided_at         TEXT,
+    decision_note      TEXT,
+    PRIMARY KEY (employee_id, month)
+);
+
 -- طلبات الحضور: نسيان بصمة / تصحيح وقت / عمل خارج الموقع — المدير المباشر ثم الموارد البشرية
 CREATE TABLE IF NOT EXISTS attendance_requests (
     id                 INTEGER PRIMARY KEY,

@@ -198,6 +198,7 @@
         <button class="btn btn-ghost a-arrow" id="m-prev" aria-label="الشهر السابق">›</button>
         <input type="month" id="m-input" class="a-date">
         <button class="btn btn-ghost a-arrow" id="m-next" aria-label="الشهر التالي">‹</button>
+        <button class="btn btn-outline a-today" id="m-overtime">اعتماد الإضافي</button>
         <button class="btn btn-secondary a-today" id="m-export">⬇ تصدير Excel</button>
       </div>
     </div>
@@ -623,6 +624,15 @@
         <button type="submit" class="btn btn-secondary">تسجيل</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="ot-dlg" class="dialog dialog-xl">
+    <h2 id="ot-title">اعتماد الإضافي</h2>
+    <p class="muted small">لا يُحتسب الإضافي إلا بعد اعتماده: المدير المباشر (يمكنه تخفيض الساعات) ثم مدير الموارد البشرية. يُعتمد بعد انتهاء الشهر.</p>
+    <div class="table-wrap"><table class="a-table"><thead><tr>
+      <th>الموظف</th><th>المحسوب</th><th>المعتمد</th><th>الحالة</th><th></th></tr></thead><tbody id="ot-rows"></tbody></table></div>
+    <p class="muted a-empty" id="ot-empty" hidden>لا يوجد إضافي في هذا الشهر.</p>
+    <div class="dialog-actions"><button type="button" class="btn btn-ghost" data-close>إغلاق</button></div>
   </dialog>
 
   <dialog id="md-dlg" class="dialog dialog-xl">

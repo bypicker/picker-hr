@@ -200,6 +200,13 @@ def monthly_report(conn, year: int, month: int, now: datetime, viewer=None, with
             **t, **({"days": days} if with_days else {}),
         })
 
+    # الإضافي المعتمد فقط هو المحتسب في الصرف
+    ot = {r["employee_id"]: r for r in conn.execute("SELECT * FROM overtime_approvals WHERE month = ?", (f"{year:04d}-{month:02d}",))}
+    for row in rows:
+        a = ot.get(row["id"])
+        row["overtime_approved_seconds"] = a["approved_seconds"] if a is not None and a["status"] == "approved" else 0
+        row["overtime_status"] = a["status"] if a is not None else ("none" if not row["overtime_seconds"] else "unreviewed")
+
     # خصم الغياب: بإشعار = يوم، وبدون إشعار = أجر اليوم + الجزاء بحسب قرار المدير
     for row in rows:
         row.update(notice_days=0, no_notice_days=0, absence_deduction_days=0.0, absences=[])

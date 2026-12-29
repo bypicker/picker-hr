@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from fastapi.responses import Response
 
-from . import absence, admin_api, assignments, attendance_requests, overtime, config, db, export, geo, hall, importer, inquiries, leaves, notify, odoo_sync, report, supervisor, throttle, workday
+from . import absence, admin_api, assignments, attendance_requests, overtime, config, db, export, geo, hall, importer, inquiries, training, leaves, notify, odoo_sync, report, supervisor, throttle, workday
 from .deps import bearer as _bearer, current_device, current_session, require_admin
 from .attendance import ACTIONS, InvalidTransition, summarize
 
@@ -56,6 +56,7 @@ app.include_router(attendance_requests.router)
 app.include_router(overtime.router)
 app.include_router(assignments.router)
 app.include_router(importer.router)
+app.include_router(training.router)
 
 
 class LoginIn(BaseModel):
@@ -320,3 +321,8 @@ def admin_page():
 @app.get("/supervisor")
 def supervisor_page():
     return FileResponse(FRONTEND_DIR / "supervisor.html")
+
+
+@app.get("/training")
+def training_page():
+    return FileResponse(FRONTEND_DIR / "training.html", headers={"Cache-Control": "no-cache"})
